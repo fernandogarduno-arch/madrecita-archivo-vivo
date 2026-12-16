@@ -46,13 +46,13 @@
         </div>
       </div>
       <details id="campaign" style="margin:16px 0"><summary style="cursor:pointer">Campaña fotográfica · NOIR</summary>
-<label>Estado de las imágenes <select id="photo-queue"><option value="">Todo el inventario</option><option value="missing">Sin foto</option><option value="partial">Vínculos parciales</option><option value="renew">Por mejorar</option><option value="done">Renovadas con NOIR en este navegador</option></select></label>
+<label>Estado de las imágenes <select id="photo-queue"><option value="">Todo el inventario</option><option value="missing">Sin foto</option><option value="partial">Vínculos parciales</option><option value="renew">Por mejorar</option><option value="done">Con serie NOIR</option><option value="private">Retiradas de exhibición</option></select></label>
 <p id="photo-report" class="muted"></p><div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">
 <button type="button" class="secondary" id="campaign-next">Abrir primera pendiente</button>
 <button type="button" class="secondary" id="campaign-list">Descargar lista filtrada por repisa</button>
 <button type="button" class="secondary" id="campaign-export">Exportar fichas del inventario</button></div>
 <small>La lista CSV incluye todas las páginas del filtro actual. El archivo JSON incluye las fichas del inventario y referencias de imagen, sin archivos fotográficos ni historial. Guarda ambos en un lugar privado.</small>
-<p><small>Abre una ficha y elige Estudio NOIR en Fotografía. La marca de renovación se conserva en este navegador después de guardar la portada en el Admin.</small></p></details>
+<p><small>Abre una ficha y elige Estudio NOIR en Fotografía. La serie completa se guarda en el servidor. Solo se muestra en el archivo público si la botella está en exhibición.</small></p></details>
 <div class="list-heading"><h2>Inventario</h2><span id="count" role="status"></span></div>
       <p id="main-status" class="message" role="status"></p>
       <div id="bottles" class="inventory"></div>
@@ -101,7 +101,7 @@
           </div>
         </section>
         <section class="section"><h3>Fotografía</h3>
-<button type="button" id="open-noir" class="secondary">Estudio NOIR</button>
+<button type="button" id="open-noir" class="secondary">Usar estudio NOIR</button><div id="noir-gallery"></div>
 <dialog id="noir-modal" style="width:96vw;height:94dvh;max-width:1450px;max-height:96dvh;padding:8px;background:#0e100f;border:0;color:white">
 <button type="button" id="exit-noir" class="secondary">Volver a la ficha</button>
 <iframe title="Estudio NOIR" id="noir-frame" style="width:100%;height:calc(100% - 60px);border:none"></iframe></dialog>

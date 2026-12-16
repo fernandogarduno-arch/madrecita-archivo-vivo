@@ -86,16 +86,82 @@ function safePhoto(value) {
 }
 
 let archiveImages,partialIds=new Set(),noirCover=null
-function renewed(r){
+const noirTitles=['Retrato','Detalle','Diagonal','Reverso']
+let staged=null
+function showServerGallery(r){
+ const box=$('noir-gallery')
+ box.replaceChildren()
+ if(!r?.noir)return
+ const n=r.noir
+ box.append(node('h4',n.visible&&r.active?'4 fotografías publicadas':'4 fotografías guardadas en privado'))
+ const grid=node('div')
+ grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin:12px 0'
+ n.photos.forEach((src,k)=>{
+  const card=node('div'),image=node('img'),link=node('a','Abrir original')
+  image.src=src;image.alt=noirTitles[k];image.loading='lazy';image.style.cssText='width:100%;aspect-ratio:3/4;object-fit:contain;background:#10100e;border-radius:7px'
+  link.href=src;link.target='_blank';link.rel='noopener noreferrer'
+  card.append(image,node('strong',noirTitles[k]+(n.cover===k?' · Portada':'')),node('br'),link)
+  const download=node('button','Descargar','inline-link')
+  download.type='button';download.style.cssText='display:block;margin:8px 0'
+  download.onclick=async()=>{
+   download.disabled=true
+   try{
+    const res=await fetch(src,{credentials:'omit'})
+    if(!res.ok)throw Error()
+    downloadInventory(r.id+'-'+noirTitles[k]+'.jpg','image/jpeg',await res.blob())
+   }catch{status('edit-status','No se pudo descargar la toma. Actualiza el inventario.',true)}
+   finally{download.disabled=false}
+  }
+  card.append(download)
+  if(n.cover!==k||!n.visible){
+   const use=node('button',n.visible?'Elegir portada':r.active?'Publicar con esta':'Elegir portada','secondary')
+   use.type='button';use.style.cssText='display:block;margin-top:8px;padding:8px;font-size:14px'
+   use.onclick=()=>manageNoir(r,k,true)
+   card.append(use)
+  }
+  grid.append(card)
+ })
+ box.append(grid)
+ if(n.visible){
+  const hide=node('button','Retirar serie y conservar los archivos','secondary')
+  hide.type='button';hide.onclick=()=>manageNoir(r,n.cover,false);box.append(hide)
+ }
+}
+async function manageNoir(r,k,visible){
+ if(state.busy||state.resizing||state.stale||state.record!==r)return
+ if(state.dirty)return status('edit-status','Guarda primero los cambios pendientes.',true)
+ if(!confirm(visible?'¿Usar '+noirTitles[k]+' como portada de '+r.id+'?':'¿Retirar la serie de exhibición y conservar las cuatro tomas en el servidor?'))return
+ state.busy=true;syncButtons()
  try{
-  if(!r.photo)return false
-  const key='noir-done-'+r.id, mark=localStorage.getItem(key)
-  if(mark===String(r.version))localStorage.setItem(key,'photo:'+r.photo)
-  return mark===String(r.version)||mark==='photo:'+r.photo
- }catch{return false}
+  const payload={version:r.version,noir:{keys:r.noir.keys,cover:k,visible}}
+  if(visible){
+   const response=await fetch(r.noir.photos[k],{credentials:'omit'})
+   if(!response.ok)throw Error('Vuelve a abrir el inventario para renovar el acceso a la foto.')
+   payload.image=await resizePhoto(await response.blob());payload.photoFinish='original'
+  }
+  const {record}=await api('/api/bottles/'+r.id,'PATCH',payload)
+  replaceRecord(record);openEditor(record,false)
+  status('edit-status',visible?'Portada actualizada.':'Serie privada. Puedes volver a publicarla.')
+ }catch(e){handleWriteError(e)}finally{state.busy=false;syncButtons()}
+}
+async function sendMasters(id,draft){
+ for(let i=0;i<4;i++){
+  if(draft.keys[i])continue
+  status('edit-status','Guardando en el servidor · '+(i+1)+' de 4 · '+noirTitles[i])
+  const response=await fetch(API_BASE.replace(/\/$/,'')+'/api/bottles/'+id+'/noir/'+i,{
+   method:'POST',headers:{Authorization:'Bearer '+state.token,'Content-Type':'image/jpeg'},
+   body:draft.art[i],credentials:'omit'
+  })
+  const result=await response.json().catch(()=>({}))
+  if(response.status===401)throw Error('La sesión expiró. Vuelve a entrar al Admin y abre la sesión local de esta botella.')
+  if(!response.ok||!result.key||result.slot!==i)throw Error(result.error||'No se pudo guardar la toma. Pulsa Guardar para reintentar.')
+  draft.keys[i]=result.key
+ }
+ return {keys:draft.keys,cover:draft.cover,visible:true}
 }
 function photoGroup(r){
- if(renewed(r))return 'done'
+ if(r.noir?.keys?.length===4)return r.noir.visible?'done':'private'
+ if(partialIds.has(r.id)&&(!r.photo||r.photo.startsWith('https://raw.githubusercontent.com/')))return 'partial'
  if(!archiveImages&&!r.photo)return 'unknown'
  if(!r.photo&&!archiveImages?.get(r.id)?.length)return 'missing'
  return !r.photo&&partialIds.has(r.id)?'partial':'renew'
@@ -103,22 +169,23 @@ function photoGroup(r){
 $('photo-queue').onchange=()=>{state.page=0;render()}
 $('exit-noir').onclick=()=>$('noir-modal').close()
 $('noir-modal').onclose=()=>$('noir-frame').removeAttribute('src')
-editor.addEventListener('close',()=>{if($('noir-modal').open)$('noir-modal').close();noirCover=null})
+editor.addEventListener('close',()=>{if($('noir-modal').open)$('noir-modal').close();noirCover=null;staged=null;$('noir-gallery').replaceChildren()})
 $('open-noir').onclick=()=>{
- if(!state.token||state.busy||state.resizing||!state.record)return
+ if(!state.token||state.busy||state.resizing||state.stale||!state.record)return
  $('noir-frame').src='/fotos/?admin=1&pieza='+encodeURIComponent(state.record.id)
  $('noir-modal').showModal()
 }
 window.addEventListener('message',async e=>{
  if(e.origin!==location.origin||e.source!==$('noir-frame').contentWindow||!$('noir-modal').open||!state.token||!editor.open||state.stale||state.busy||state.resizing)return
- const {id,type,photo}=e.data||{}
+ const {id,type,art,cover}=e.data||{}
  if(!state.record||id!==state.record.id)return
  if(type==='noir-ready'){
  const {brand,model,nom,volume,agave,category,producer,place}=Object.fromEntries(FIELDS.map(k=>[k,form.elements.namedItem(k).value]))
- e.source.postMessage({type:'noir-record',id,values:{brand,model,nom,volume,agave,category,producer,place,name:displayName(state.record)}},location.origin)
+ e.source.postMessage({type:'noir-record',id,values:{brand,model,nom,volume,agave,category,producer,place,name:displayName(state.record)},active:state.record.active,hasSet:!!state.record.noir},location.origin)
  return
  }
- if(type!=='noir-cover'||!(photo instanceof Blob)||photo.type!=='image/jpeg'||photo.size>12*1024*1024)return
+ if(type!=='noir-cover'||!Array.isArray(art)||art.length!==4||!Number.isInteger(cover)||cover<0||cover>3||art.some(f=>!(f instanceof Blob)||f.type!=='image/jpeg'||!f.size||f.size>16*1024*1024))return
+ const photo=art[cover]
  const edits=[]
  for(const key of ['nom','volume','category','agave']){
    const field=form.elements.namedItem(key)
@@ -135,8 +202,20 @@ window.addEventListener('message',async e=>{
  }
  $('noir-modal').close()
  $('photo-finish').value='original'
- await preparePhoto(new File([photo],'NOIR.jpg',{type:'image/jpeg'}))
- if(state.record?.id===id&&state.photo)noirCover=state.photo
+ state.resizing=true;syncButtons()
+ const ticket=++state.photoTask
+ try{
+  const preview=await resizePhoto(photo)
+  if(ticket!==state.photoTask||state.record?.id!==id||!editor.open)return
+  sourceFile=null;state.photo=preview;state.dirty=true
+  staged={art,cover,keys:[]};noirCover=preview
+  $('photo-preview').dataset.finish='original'
+  picture($('photo-preview'),preview)
+  $('undo-photo').hidden=false
+  status('photo-status','Cuatro tomas preparadas. Si se interrumpe el envío, vuelve a guardar.')
+ }catch(error){status('edit-status',error.message,true);return}
+ finally{state.resizing=false;syncButtons()}
+ if(form.reportValidity())await form.onsubmit({preventDefault(){}})
 })
 
 async function loadArchiveImages() {
@@ -226,7 +305,7 @@ function filteredRows() {
   const acquisition = $('list-acquisition').value;
   const queue=$('photo-queue').value
   const groups=state.records.map(photoGroup)
-  $('photo-report').textContent=['missing','partial','renew','done','unknown'].map((key,i)=>['Sin foto','Parciales','Por mejorar','Renovadas','Sin verificar'][i]+' '+groups.filter(g=>g===key).length).join(' · ')
+  $('photo-report').textContent=['missing','partial','renew','done','unknown','private'].map((key,i)=>['Sin foto','Parciales','Por mejorar','Con serie','Sin verificar','Retiradas'][i]+' '+groups.filter(g=>g===key).length).join(' · ')
   const rows = state.records.filter(row=>{
     if(queue&&photoGroup(row)!==queue)return false;
 
@@ -251,7 +330,7 @@ function csvCell(value){
  const raw=String(value??'').replace(/[\r\n]+/g,' ')
  return '"'+(/^[\s]*[=+@-]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"'
 }
-const photoLabel={missing:'Sin foto',partial:'Parcial',renew:'Por mejorar',done:'Renovada',unknown:'Sin verificar'}
+const photoLabel={missing:'Sin foto',partial:'Parcial',renew:'Por mejorar',done:'Renovada',unknown:'Sin verificar',private:'Retirada'}
 function taskList(rows){
  const lines=[['Repisa','Folio','Marca','Presentación','Clase','Volumen','NOM','Estado fotográfico','Exhibición']]
  for(const r of [...rows].sort(byShelf))lines.push([r.shelf,r.id,r.brand,r.model,r.category,r.volume,r.nom,photoLabel[photoGroup(r)],r.active?'Activa':'Inactiva'])
@@ -271,6 +350,7 @@ $('campaign-export').onclick=()=>{
  downloadInventory('inventario.json','application/json',JSON.stringify({exportedAt:new Date().toISOString(),archiveLoaded:!!archiveImages,total:records.length,records},null,2))
 }
 function render(){
+  const queue=$('photo-queue').value
   const rows=filteredRows()
   $('campaign-next').disabled=!rows.some(r=>photoGroup(r)==='missing')
   $('campaign-list').disabled=!rows.length
@@ -293,6 +373,14 @@ function render(){
     b.append(thumb,info,node('span',[row.place,regionName(row.region)].filter(Boolean).join(' · '),'location'),stateBadge(row.active));
     b.onclick=()=>openEditor(row);
     list.append(b);
+    if(queue==='missing'||queue==='partial'||queue==='renew'){
+     const direct=node('button','Usar estudio · '+row.id,'secondary')
+     direct.type='button';direct.onclick=()=>{openEditor(row,false);$('open-noir').click()}
+     const wrap=node('div')
+     wrap.style.cssText='display:grid;gap:4px;border-bottom:1px solid #d5d0c1;padding:6px 0 12px'
+     direct.style.cssText='justify-self:end;padding:7px 14px;font-size:14px'
+     b.replaceWith(wrap);wrap.append(b,direct)
+    }
   }
   if (!rows.length) list.append(node('p','Ninguna botella coincide con esta búsqueda.','muted'));
 }
@@ -305,7 +393,7 @@ function syncButtons() {
 }
 
 function openEditor(record=null, focus=true) {
-  $('open-noir').hidden=!record;noirCover=null;sourceFile=null; lastSuggestion={}; suggestedRegion=''; $('photo-preview').dataset.finish=record?.photoFinish || 'original';
+  staged=null;showServerGallery(record);$('open-noir').hidden=!record;noirCover=null;sourceFile=null; lastSuggestion={}; suggestedRegion=''; $('photo-preview').dataset.finish=record?.photoFinish || 'original';
   state.record = record; state.photo = null; state.photoTask++; state.historyTask++;
   state.dirty = false; state.resizing = false; state.stale=false; state.busy=false;
   state.requestId = record ? '' : crypto.randomUUID();
@@ -394,7 +482,7 @@ form.elements.region.addEventListener('change',()=>{suggestedRegion='';});
 form.elements.nom.addEventListener('input',()=>describeNom(true));
 async function resizePhoto(file) {
   if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('Elige una foto JPG, PNG o WebP.');
-  if (file.size>12*1024*1024) throw new Error('La foto supera 12 MB. Elige una versión de menor tamaño.');
+  if (file.size>16*1024*1024) throw new Error('La foto supera 16 MB. Elige una versión de menor tamaño.');
   const url=URL.createObjectURL(file);
   try {
     const image=new Image(); image.src=url;
@@ -416,7 +504,7 @@ async function resizePhoto(file) {
 
 async function preparePhoto(file) {
   if (!file) return;
-  noirCover=null;sourceFile=file;
+  staged=null;noirCover=null;sourceFile=file;
   state.photo=null;
   const task=++state.photoTask; state.resizing=true; state.dirty=true;
   syncButtons(); status('photo-status','Preparando fotografía…');
@@ -452,7 +540,7 @@ async function preparePhoto(file) {
 for (const id of ['file','camera']) $(id).onchange=()=>preparePhoto($(id).files[0]);
 $('photo-finish').onchange=()=>preparePhoto(sourceFile);
 $('undo-photo').onclick=()=>{
-  sourceFile=null; $('camera').value=''; state.photoTask++; state.photo=null; state.resizing=false; $('file').value=''; $('undo-photo').hidden=true;
+  staged=null;noirCover=null;sourceFile=null; $('camera').value=''; state.photoTask++; state.photo=null; state.resizing=false; $('file').value=''; $('undo-photo').hidden=true;
   $('photo-preview').dataset.finish=state.record?.photoFinish || 'original';picture($('photo-preview'),safePhoto(state.record?.photo),state.record?.id); status('photo-status'); syncButtons();
 };
 
@@ -492,13 +580,15 @@ form.onsubmit=async event=>{
     if (!record || value!==(record[field]||'')) payload[field]=value;
   }
   if (state.photo) {payload.image=state.photo;payload.photoFinish=state.photo.startsWith('data:image/webp') ? $('photo-finish').value : 'original';}
+  if(record?.noir?.visible&&payload.image&&!staged&&!confirm('Una foto individual retirará la serie NOIR de exhibición. Las cuatro tomas quedarán guardadas en el Admin. ¿Continuar?'))return
   if (record && Object.keys(payload).length===1) { status('edit-status','La ficha ya está actualizada.'); return; }
   state.busy=true;syncButtons();status('edit-status','Guardando…');
   try {
+    if(staged&&record&&payload.image===noirCover)payload.noir=await sendMasters(record.id,staged)
     const result=await api(record?'/api/bottles/'+encodeURIComponent(record.id):'/api/bottles',record?'PATCH':'POST',payload);
-    if(noirCover&&noirCover===payload.image){try{localStorage.setItem('noir-done-'+result.record.id,'photo:'+result.record.photo)}catch{}}
+    if(payload.noir&&result.record.noir?.keys?.length!==4)throw Error('El servidor no confirmó la serie. Actualiza la ficha.')
     replaceRecord(result.record);state.dirty=false;editor.close();
-    status('main-status',(record?'Cambios guardados en ':'Botella registrada con folio ')+result.record.id+'.');
+    status('main-status',payload.noir?result.record.id+(result.record.active?' · 4 fotos publicadas.':' · 4 fotos guardadas en privado.'):(record?'Cambios guardados en ':'Botella registrada con folio ')+result.record.id+'.');
   } catch(e) { handleWriteError(e); }
   finally { state.busy=false;syncButtons(); }
 };
@@ -522,7 +612,7 @@ $('accept-state').onclick=async()=>{
 };
 
 const actionLabels={create:'Alta',created:'Alta',update:'Edición',updated:'Edición',activate:'Reactivación',reactivate:'Reactivación',activated:'Reactivación',deactivate:'Desactivación',deactivated:'Desactivación',import:'Registro de archivo'};
-const fieldLabels={brand:'marca',nom:'NOM',agave:'agave',volume:'volumen',price:'precio de compra',comments:'comentarios',shelf:'repisa',model:'presentación',category:'clasificación',producer:'productor',place:'localidad',region:'región',origin:'origen',acquisition:'forma de adquisición',acquiredOn:'fecha de adquisición',source:'procedencia privada',notes:'notas privadas',photo:'fotografía',image:'fotografía',active:'estado'};
+const fieldLabels={noir:'serie NOIR',brand:'marca',nom:'NOM',agave:'agave',volume:'volumen',price:'precio de compra',comments:'comentarios',shelf:'repisa',model:'presentación',category:'clasificación',producer:'productor',place:'localidad',region:'región',origin:'origen',acquisition:'forma de adquisición',acquiredOn:'fecha de adquisición',source:'procedencia privada',notes:'notas privadas',photo:'fotografía',image:'fotografía',active:'estado'};
 function historyDate(value) {
   const date=new Date(value);return Number.isNaN(+date)?String(value||''):date.toLocaleString('es-MX');
 }

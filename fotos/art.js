@@ -26,27 +26,75 @@ function outline(im,t){
  for(let i=0;i<part.length;i++)if(part[i][1]-part[i][0]<w*.045)part[i]=part[i-1]||part[0]
  return {part,top,w,h}
 }
+// Measure the mask instead of assuming that the phone was centered.
+function measureMask(d){
+ let x0=320,y0=320,x1=0,y1=0
+ for(let y=0;y<320;y++)for(let x=0;x<320;x++){
+  if(d.data[(320*y+x)*4+3]<140)continue
+  x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)
+ }
+ return [x0,y0,x1+1-x0,y1+1-y0].map(v=>v/320)
+}
+function retouch(c){
+ const g=c.getContext('2d'),w=c.width,h=c.height
+ // Tiled local contrast with bounded luminance gain to protect lettering and highlights.
+ for(let top=1;top<h-1;top+=180){
+  const rows=Math.min(180,h-1-top),p=g.getImageData(0,top-1,w,rows+2),a=p.data
+  const Y=new Uint8Array(a.length/4)
+  for(let j=0;j<Y.length;j++)Y[j]=(54*a[j*4]+183*a[j*4+1]+19*a[j*4+2])>>8
+  for(let y=1;y<=rows;y++)for(let x=1;x<w-1;x++){
+   const i=y*w+x,k=i*4
+   if(a[k+3]<245||a[k-1]<245||a[k+7]<245)continue
+   const lum=Y[i],micro=lum-(Y[i-1]+Y[i+1]+Y[i-w]+Y[i+w])/4
+   const gain=Math.max(-6,Math.min(6,micro*.46))*Math.min(1,lum/25,(255-lum)/24)
+   for(let ch=0;ch<3;ch++)a[k+ch]+=gain
+  }
+  g.putImageData(p,0,top-1,0,1,w,rows)
+ }
+}
 async function compose(im,k,t,W=2304,light=100){
  const H=W*4/3,c=canvas(W,H),g=c.getContext('2d'),edge=im.masked?null:outline(im,t)
  const gradient=(x,y,r,a,b)=>{let f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,a);f.addColorStop(1,b);return f}
- g.clearRect(0,0,W,H);const bg=gradient(k===3?W*.69:W*.34,H*.54,W*.82,k===3?'#5a472f':'#46301e','#070807')
- const [z,rot,fy]=[[.88,0,.50],[2.14,-.13,.61],[1.33,.69,.50],[1.05,0,.535]][k]
- const s=Math.min(H*z/im.height,W*z*1.43/im.width),w=im.width*s,h=im.height*s
- g.save();g.translate(W/2,H/2);g.rotate(rot);g.translate(-w/2,-h*fy)
+ const [bx,by,bw,bh]=im.bounds||[0,0,1,1]
+ const [z,rot,fy]=[[.84,0,.51],[2.06,-.095,.615],[1.32,.705,.48],[.86,0,.51]][k]
+ const s=Math.min(H*z/(im.height*bh),W*(k===1?1.65:k===2?1.24:.82)/(im.width*bw)),w=im.width*s,h=im.height*s
+ const B=w*bw,L=h*bh,base=H/2+L*(1-fy),standing=k===0||k===3
+ const background=gradient(W*(k===3?.65:.32),H*.47,W*.77,k===3?'#3d382e':'#473320','#070809')
+ g.save();g.translate(W/2,H/2);g.rotate(rot);g.translate(-w*bx-B/2,-h*by-L*fy)
  if(edge){
- let {part,top,w:a,h:b}=edge
- g.beginPath();part.forEach((p,i)=>g.lineTo(p[0]*w/a,(i+top)*h/b))
- for(let i=part.length-1;i>=0;i--)g.lineTo(part[i][1]*w/a,(i+top)*h/b)
- g.closePath();g.shadowColor='#000';g.shadowBlur=65;g.shadowOffsetY=36;g.fillStyle='#111';g.fill();g.shadowBlur=0;g.shadowOffsetY=0;g.clip()
+  let {part,top,w:a,h:b}=edge;g.beginPath()
+  part.forEach((p,i)=>g.lineTo(p[0]*w/a,(top+i)*h/b))
+  for(let i=part.length-1;i>=0;i--)g.lineTo(part[i][1]*w/a,(top+i)*h/b)
+  g.closePath();g.clip()
  }
- g.filter='contrast(1.11) saturate(0.94) brightness('+light/100+')';g.drawImage(im,0,0,w,h);g.filter='none'
- g.globalCompositeOperation="source-atop";let f=g.createLinearGradient(0,0,w,0)
- for(let [p,a] of [[0,.99],[.12,.6],[.28,.06],[.48,0],[.67,.09],[.9,.72],[1,1]])f.addColorStop(p,'rgba(6,5,4,'+a+')')
- g.fillStyle=f;g.fillRect(0,0,w,h)
- if(!edge&&!im.masked){let v=g.createLinearGradient(0,0,0,h);for(let [p,a] of [[0,1],[.14,0],[.86,0],[1,1]])v.addColorStop(p,'rgba(7,8,7,'+a+')');g.fillStyle=v;g.fillRect(0,0,w,h)}
- g.globalCompositeOperation=im.masked?"source-atop":"screen";g.fillStyle=gradient(w*.29,h*.27,w*.52,'#ffb45535','#0000');g.fillRect(0,0,w,h);g.restore();g.globalCompositeOperation="destination-over";g.fillStyle=bg;g.fillRect(0,0,W,H);g.globalCompositeOperation="source-over"
- g.fillStyle=gradient(W*.5,H*.49,W*.83,'#0000','#030303c0');g.fillRect(0,0,W,H)
- let result=await blob(c);c.width=1;return result
+ g.imageSmoothingQuality='high'
+ g.filter='contrast(1.055) brightness('+light/100+')'
+ g.drawImage(im,0,0,w,h);g.filter='none'
+ g.globalCompositeOperation='source-atop'
+ g.translate(w*bx,h*by)
+ const shade=g.createLinearGradient(0,0,B,0)
+ for(const [p,a] of [[0,.48],[.065,.12],[.21,.035],[.45,0],[.7,.035],[.91,.27],[1,.54]])shade.addColorStop(p,'rgba(6,5,4,'+a+')')
+ g.fillStyle=shade;g.fillRect(-B,-L,3*B,L*3)
+ g.fillStyle=gradient(B*.21,L*.21,B*.55,'#ffd6a323','#ffdb9400');g.fillRect(-B,-L,3*B,L*3)
+ if(!im.masked&&!edge){
+  let v=g.createLinearGradient(0,0,0,h)
+  for(let [p,a] of [[0,1],[.11,0],[.89,0],[1,1]])v.addColorStop(p,'rgba(7,8,7,'+a+')')
+  g.fillStyle=v;g.fillRect(0,0,w,h)
+ }
+ g.restore()
+ g.globalCompositeOperation='destination-over'
+ if(standing&&im.masked){
+  const pool=(x,y,rx,ry,a)=>{
+   g.save();g.translate(x,y);g.scale(rx,ry);g.fillStyle=gradient(0,0,1,a,'#0000');g.fillRect(-1,-1,2,2);g.restore()
+  }
+  pool(W*.51,base-L*.01,B*.63,H*.028,'#000000ff')
+  pool(W*.60,base,B*.83,H*.051,'#000000da')
+  pool(W*.39,base-L*.015,W*.57,H*.09,'#aa7a4266')
+ }
+ g.fillStyle=background;g.fillRect(0,0,W,H)
+ g.globalCompositeOperation='source-over'
+ g.fillStyle=gradient(W*.49,H*.48,W*.82,'#0000','#020304a5');g.fillRect(0,0,W,H)
+ const result=await blob(c,.97);c.width=1;return result
 }
 async function labels(images){
  const base=new URL('.',location.href).href
@@ -81,5 +129,5 @@ async function isolate(im,t){
  g.putImageData(d,0,0)
  let cut=scaled(im,4096),ctx=cut.getContext('2d')
  ctx.globalCompositeOperation='destination-in';ctx.imageSmoothingQuality='high';ctx.drawImage(c,0,0,cut.width,cut.height)
- cut.masked=true;return cut
+ cut.bounds=measureMask(d);cut.masked=true;retouch(cut);return cut
 }

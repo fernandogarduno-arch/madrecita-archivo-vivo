@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
 const fields={name:'Nombre de la botella',brand:'Marca',model:'Presentación',category:'Clase',nom:'NOM',producer:'Productor',volume:'Volumen',abv:'Alcohol',agave:'Agave',typePercent:'Porcentaje consignado',origin:'Origen',regionName:'Región',place:'Localidad',geoSource:'Referencia geográfica',detail:'Descripción',comments:'Comentarios',shelf:'Ubicación física',barcode:'Código de barras'}
 let base=[],mine=new Map(),filter=0,limit=40,target=null,shots=[],urls=[],session,db,busy=false,dirty=false,view=0
+let publishActive=false,priorSet=false
 let names=['Retrato','Detalle','Diagonal','Reverso']
 const camera='<svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>'
 function url(b){let u=URL.createObjectURL(b);urls.push(u);return u}
@@ -90,7 +91,7 @@ async function make(test=false){
  let ocr='',warning=''
  try{ocr=await labels(test?images.slice(0,1):images)}catch{warning='No se pudo iniciar el OCR. Revisa los datos manualmente.'}
  let r=target||{id:'N-'+crypto.randomUUID().slice(0,8),name:test?'Reserva Retana · Demostración':'',category:''}
- session={r:{...r},ocr,warning,test,originals:[...shots],images,t:38,light:100,width:2304}
+ session={r:{...r},ocr,warning,test,originals:[...shots],images,t:42,light:100,width:images.every(im=>im.height>=3000)&&(!navigator.deviceMemory||navigator.deviceMemory>=6)?3072:2304}
  if(!target)for(let [k,v] of Object.entries(read(ocr)))if(v)session.r[k]=v
  await render();dirty=!test;show()
  }catch(e){$('status').textContent='No se completó la sesión. Intenta con fotos JPEG de menor tamaño.';console.warn(e)}
@@ -116,9 +117,9 @@ function show(){
  if(embedded&&!s.test){
 
  document.querySelectorAll('#work > .grid > div').forEach((el,k)=>{
- let b=document.createElement('button');b.className='gold';b.textContent='Usar en Admin';b.onclick=()=>cover(k);el.append(b)
+ let b=document.createElement('button');b.className='gold';b.textContent=publishActive?'Portada y publicar':'Portada y guardar';b.onclick=()=>cover(k);el.append(b)
  })
- $('title').insertAdjacentHTML('afterend','<p>Al elegir la portada se guarda la sesión completa en este navegador. Descarga el ZIP para conservar una copia independiente. El Admin recibe una copia para portada y te permite confirmar cambios de NOM, clase, agave y volumen antes de publicar.</p>')
+ $('title').insertAdjacentHTML('afterend','<p>Elige la portada para guardar las cuatro fotos en el servidor. '+(publishActive?'Se publicarán en el archivo.':'Esta botella seguirá fuera de exhibición.')+' Revisa primero la ficha y las etiquetas.</p>')
  }
  form();go(0)
 }
@@ -194,6 +195,12 @@ $('restore').onchange=async function(){
 }
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
 const params=new URLSearchParams(location.search),requested=params.get('pieza'),embedded=parent!==window&&params.get('admin')==='1'
+if(!embedded){
+ const entry=document.createElement('a')
+ entry.href='/admin/#sin-foto';entry.textContent='Fotografiar pendientes y publicar desde el Admin'
+ entry.style.cssText='display:block;text-align:center;color:var(--gold);font-size:14px;margin:12px auto'
+ $('uploads').before(entry)
+}
 if(embedded){
  document.querySelectorAll('nav,footer,aside,article>.link').forEach(x=>x.hidden=true)
 
@@ -205,6 +212,7 @@ if(embedded){
  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='noir-record'||e.data.id!==requested||target)return
  let r=base.find(r=>r.id===requested)||{id:requested}
  if(!/^[-A-Za-z0-9_]{1,64}$/.test(requested))return
+ publishActive=e.data.active===true;priorSet=!!e.data.hasSet
  const current={...r,...e.data.values,id:requested}
  reset(current)
  if(mine.get(requested)?.done){
@@ -223,12 +231,13 @@ if(embedded){
 }
 async function cover(k){
  if(!embedded||session.test||session.r.id!==requested||busy)return
- if(!confirm('¿Guardar la sesión en este navegador y enviar la portada al borrador del Admin? La ficha oficial solo cambia cuando la guardes allí.'))return
+ if(!confirm((priorSet?'Se reemplazará la serie actual. ':'')+'¿'+(publishActive?'Publicar':'Guardar en privado')+' las cuatro fotos de '+requested+' con '+names[k]+' como portada y guardar los cambios del formulario?'))return
  busy=true
  try{
-  if(dirty&&!(await persist(session)))return
+  if(session.art.some(f=>f.size>16*1024*1024))throw Error('Baja la resolución y vuelve a procesar.')
+  if(dirty&&!mine.get(requested)?.done){try{await persist(session)}catch{if(!confirm('No hay espacio para la copia local. ¿Continuar con el envío al servidor?'))return}}
   dirty=false
-  parent.postMessage({type:'noir-cover',id:requested,photo:session.art[k],values:Object.fromEntries(['category','nom','volume','agave'].map(k=>[k,session.r[k]]))},location.origin)
+  parent.postMessage({type:'noir-cover',id:requested,art:session.art,cover:k,values:Object.fromEntries(['category','nom','volume','agave'].map(k=>[k,session.r[k]]))},location.origin)
  }catch(e){
   $('processing').textContent='No se envió la portada. '+e.message
   $('processing').scrollIntoView({block:'center'})
