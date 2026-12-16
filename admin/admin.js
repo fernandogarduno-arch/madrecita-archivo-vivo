@@ -59,7 +59,7 @@ async function api(path, method='GET', payload) {
 }
 
 function closeSession(message='') {
-  journal.clear(); directory=null; sourceFile=null;
+  $('photo-queue').value='';$('photo-report').textContent='';journal.clear(); directory=null; sourceFile=null;
   state.token = ''; state.records = []; state.regions = []; state.record = null;
   state.photo = null; state.dirty = false; state.busy = false; state.stale = false;
   state.photoTask++; state.historyTask++; state.resizing = false;
@@ -85,14 +85,62 @@ function safePhoto(value) {
   } catch { return ''; }
 }
 
-let archiveImages;
+let archiveImages,partialIds=new Set(),noirCover=null
+function renewed(r){
+ try{return !!r.photo && localStorage.getItem('noir-done-'+r.id)===String(r.version)}catch{return false}
+}
+function photoGroup(r){
+ if(renewed(r))return 'done'
+ if(!archiveImages&&!r.photo)return 'unknown'
+ if(!r.photo&&!archiveImages?.get(r.id)?.length)return 'missing'
+ return !r.photo&&partialIds.has(r.id)?'partial':'renew'
+}
+$('photo-queue').onchange=()=>{state.page=0;render()}
+$('exit-noir').onclick=()=>$('noir-modal').close()
+$('noir-modal').onclose=()=>$('noir-frame').removeAttribute('src')
+editor.addEventListener('close',()=>{if($('noir-modal').open)$('noir-modal').close();noirCover=null})
+$('open-noir').onclick=()=>{
+ if(!state.token||state.busy||state.resizing||!state.record)return
+ $('noir-frame').src='/fotos/?admin=1&pieza='+encodeURIComponent(state.record.id)
+ $('noir-modal').showModal()
+}
+window.addEventListener('message',async e=>{
+ if(e.origin!==location.origin||e.source!==$('noir-frame').contentWindow||!$('noir-modal').open||!state.token||!editor.open||state.stale||state.busy||state.resizing)return
+ const {id,type,photo}=e.data||{}
+ if(!state.record||id!==state.record.id)return
+ if(type==='noir-ready'){
+ const {brand,model,nom,volume,agave,category,producer,place}=state.record
+ e.source.postMessage({type:'noir-record',id,values:{brand,model,nom,volume,agave,category,producer,place,name:displayName(state.record)}},location.origin)
+ return
+ }
+ if(type!=='noir-cover'||!(photo instanceof Blob)||photo.type!=='image/jpeg'||photo.size>12*1024*1024)return
+ const edits=[]
+ for(const key of ['nom','volume','category','agave']){
+   const field=form.elements.namedItem(key)
+   let v=e.data.values?.[key]
+   if(!field||typeof v!=='string'||!v.trim()||v.length>64)continue
+   v=v.trim()
+   if(key==='nom'&&!/^\d{4}$/.test(v))continue
+   if(key==='agave'&&/^100\s*%$/.test(v))v='100 % de agave'
+   if(field.tagName==='SELECT'&&![...field.options].some(o=>o.value===v))continue
+   if(field.value.trim()!==v)edits.push({field,v,label:({nom:'NOM',volume:'Volumen',category:'Clase',agave:'Agave'})[key]})
+ }
+ if(edits.length&&confirm('¿Aplicar estos cambios al borrador de la ficha?\n'+edits.map(x=>x.label+' · '+(x.field.value||'Vacío')+' → '+x.v).join('\n'))){
+  for(const {field,v} of edits){field.value=v;field.dispatchEvent(new Event('input',{bubbles:true}))}
+ }
+ $('noir-modal').close()
+ $('photo-finish').value='original'
+ await preparePhoto(new File([photo],'NOIR.jpg',{type:'image/jpeg'}))
+ if(state.record?.id===id&&state.photo)noirCover=state.photo
+})
+
 async function loadArchiveImages() {
   if (archiveImages) return;
   try {
     const response = await fetch(new URL('../archivo/datos/catalogo.json', import.meta.url));
     if (response.ok) {
       const catalog = await response.json();
-      archiveImages = new Map(catalog.records.map(r => [r.id, r.photos]));
+      partialIds=new Set(catalog.records.filter(r=>r.unmatchedCount&&r.photos.length).map(r=>r.id)); archiveImages = new Map(catalog.records.map(r => [r.id, r.photos]));
     }
   } catch { /* Se puede editar usando la foto del servicio aunque falle el catálogo. */ }
 }
@@ -171,7 +219,12 @@ function render() {
   const terms = normalize($('search').value).trim().split(/\s+/).filter(Boolean);
   const region = $('list-region').value;
   const acquisition = $('list-acquisition').value;
+  const queue=$('photo-queue').value
+  const groups=state.records.map(photoGroup)
+  $('photo-report').textContent=['missing','partial','renew','done','unknown'].map((key,i)=>['Sin foto','Parciales','Por mejorar','Renovadas','Sin verificar'][i]+' '+groups.filter(g=>g===key).length).join(' · ')
   const rows = state.records.filter(row=>{
+    if(queue&&photoGroup(row)!==queue)return false;
+
     if (state.filter !== 'all' && Boolean(row.active) !== (state.filter === 'active')) return false;
     if (region && region !== (row.region || '__other')) return false;
     if (acquisition && acquisition !== (row.acquisition || 'desconocido')) return false;
@@ -209,7 +262,7 @@ function syncButtons() {
 }
 
 function openEditor(record=null, focus=true) {
-  sourceFile=null; lastSuggestion={}; suggestedRegion=''; $('photo-preview').dataset.finish=record?.photoFinish || 'original';
+  $('open-noir').hidden=!record;noirCover=null;sourceFile=null; lastSuggestion={}; suggestedRegion=''; $('photo-preview').dataset.finish=record?.photoFinish || 'original';
   state.record = record; state.photo = null; state.photoTask++; state.historyTask++;
   state.dirty = false; state.resizing = false; state.stale=false; state.busy=false;
   state.requestId = record ? '' : crypto.randomUUID();
@@ -320,7 +373,7 @@ async function resizePhoto(file) {
 
 async function preparePhoto(file) {
   if (!file) return;
-  sourceFile=file;
+  noirCover=null;sourceFile=file;
   state.photo=null;
   const task=++state.photoTask; state.resizing=true; state.dirty=true;
   syncButtons(); status('photo-status','Preparando fotografía…');
@@ -400,6 +453,7 @@ form.onsubmit=async event=>{
   state.busy=true;syncButtons();status('edit-status','Guardando…');
   try {
     const result=await api(record?'/api/bottles/'+encodeURIComponent(record.id):'/api/bottles',record?'PATCH':'POST',payload);
+    if(noirCover&&noirCover===payload.image){try{localStorage.setItem('noir-done-'+result.record.id,String(result.record.version))}catch{}}
     replaceRecord(result.record);state.dirty=false;editor.close();
     status('main-status',(record?'Cambios guardados en ':'Botella registrada con folio ')+result.record.id+'.');
   } catch(e) { handleWriteError(e); }

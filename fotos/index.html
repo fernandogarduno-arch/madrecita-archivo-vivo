@@ -1,0 +1,14 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NOIR · Madrecita Retana</title><link rel="icon" href="logo.svg"><link rel="stylesheet" href="style.css">
+<header><div class="brand"><img src="logo.svg" width="34">NOIR<span>Madrecita<br>Retana</span></div><nav><button class="active" onclick="go(0)">Estudio</button><button onclick="pending()">Sin foto <span id="badge"></span></button><button onclick="filter=0;go(1)">Catálogo</button><button onclick="go(2)">Guardados</button></nav></header>
+<main><section id="studio"><div id="start"><aside><div class="hero"><div class="tag">Colección familiar</div><h2>Reserva <i>Retana</i></h2></div></aside>
+<article><div class="tag">Estudio fotográfico</div><h1>Nueva <i>botella</i></h1><p>Captura ambos lados para identificar la botella y crear cuatro fotografías artísticas.</p>
+<div id="target"></div><div id="uploads"></div>
+<div class="hint"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/></svg>Usa luz indirecta y un fondo liso que contraste. Centra la botella completa, incluidos el tapón y la base.</div>
+<button class="gold" id="create" disabled onclick="make()"><svg viewBox="0 0 24 24"><path d="M10 3Q11 12 19 13Q11 14 10 23Q9 14 1 13Q9 12 10 3ZM19 1v8m-4-4h8"/></svg>Crear sesión NOIR</button>
+<div id="status" role="status"></div><button class="link" onclick="demo()">Probar con Reserva Retana</button></article></div>
+<div id="work" hidden></div></section>
+<section hidden><div class="tag">Archivo familiar · Madrecita Retana</div><h1>Catálogo <i>Retana</i></h1><div class="tools" id="filters"></div><input id="query" type="search" placeholder="Buscar marca, clase, NOM, localidad o folio" oninput="catalog()"><p id="count"></p><div id="list"></div><button id="more" onclick="catalog(limit+40)">Ver más</button></section>
+<section hidden><div class="tag">En este navegador</div><h1>Sesiones <i>guardadas</i></h1><p>Las fotos y fichas se conservan en este dispositivo. Descarga una copia antes de borrar los datos del navegador.</p><div class="tools"><button onclick="backup()">Exportar catálogo</button><button onclick="document.getElementById('restore').click()">Importar sesión ZIP</button><input id="restore" hidden type="file" accept=".zip"></div><div id="saved"></div></section></main>
+<footer><span>NOIR &nbsp; / &nbsp; Archivo fotográfico</span><a href="https://madrecita.gamasis.app/archivo/" target="_blank" rel="noopener">Madrecita Retana</a></footer>
+<dialog id="modal"><button id="close" onclick="this.parentElement.close()" aria-label="Cerrar">×</button><div id="content"></div></dialog>
+<script src="tesseract.min.js"></script><script src="zip.js"></script><script src="ort.js"></script><script src="art.js"></script><script src="app.js"></script></html>

@@ -45,7 +45,10 @@
           <button type="button" data-filter="all" aria-pressed="true">Todas</button><button type="button" data-filter="active" aria-pressed="false">En exhibición</button><button type="button" data-filter="inactive" aria-pressed="false">Inactivas</button>
         </div>
       </div>
-      <div class="list-heading"><h2>Inventario</h2><span id="count" role="status"></span></div>
+      <details style="margin:16px 0"><summary style="cursor:pointer">Campaña fotográfica · NOIR</summary>
+<label>Estado de las imágenes <select id="photo-queue"><option value="">Todo el inventario</option><option value="missing">Sin foto</option><option value="partial">Vínculos parciales</option><option value="renew">Por mejorar</option><option value="done">Renovadas con NOIR en este navegador</option></select></label>
+<p id="photo-report" class="muted"></p><small>Abre una ficha y elige Estudio NOIR en Fotografía. La marca de renovación se conserva en este navegador después de guardar la portada en el Admin.</small></details>
+<div class="list-heading"><h2>Inventario</h2><span id="count" role="status"></span></div>
       <p id="main-status" class="message" role="status"></p>
       <div id="bottles" class="inventory"></div>
       <div class="pagination"><button type="button" id="previous" class="secondary">← Anterior</button><span id="page"></span><button type="button" id="next" class="secondary">Siguiente →</button></div>
@@ -93,6 +96,10 @@
           </div>
         </section>
         <section class="section"><h3>Fotografía</h3>
+<button type="button" id="open-noir" class="secondary">Estudio NOIR</button>
+<dialog id="noir-modal" style="width:96vw;height:94dvh;max-width:1450px;max-height:96dvh;padding:8px;background:#0e100f;border:0;color:white">
+<button type="button" id="exit-noir" class="secondary">Volver a la ficha</button>
+<iframe title="Estudio NOIR" id="noir-frame" style="width:100%;height:calc(100% - 60px);border:none"></iframe></dialog>
           <div class="photo-area"><div id="photo-preview" class="preview"></div><div><label for="photo-finish">Acabado de la fotografía</label>
             <select id="photo-finish"><option value="white">Estudio blanco con sombra · IA</option><option value="black">Estudio negro con luz · IA</option><option value="original">Conservar encuadre original</option></select>
             <label for="camera">Tomar foto con el celular</label><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
