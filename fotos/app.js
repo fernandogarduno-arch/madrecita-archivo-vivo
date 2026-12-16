@@ -118,7 +118,7 @@ function show(){
  document.querySelectorAll('#work > .grid > div').forEach((el,k)=>{
  let b=document.createElement('button');b.className='gold';b.textContent='Usar en Admin';b.onclick=()=>cover(k);el.append(b)
  })
- $('title').insertAdjacentHTML('afterend','<p>Guarda la sesión o descarga el ZIP antes de elegir la portada. El Admin recibe una copia para portada y te permite confirmar cambios de NOM, clase, agave y volumen antes de publicar.</p>')
+ $('title').insertAdjacentHTML('afterend','<p>Al elegir la portada se guarda la sesión completa en este navegador. Descarga el ZIP para conservar una copia independiente. El Admin recibe una copia para portada y te permite confirmar cambios de NOM, clase, agave y volumen antes de publicar.</p>')
  }
  form();go(0)
 }
@@ -205,11 +205,33 @@ if(embedded){
  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='noir-record'||e.data.id!==requested||target)return
  let r=base.find(r=>r.id===requested)||{id:requested}
  if(!/^[-A-Za-z0-9_]{1,64}$/.test(requested))return
- reset({...r,...e.data.values,id:requested})
+ const current={...r,...e.data.values,id:requested}
+ reset(current)
+ if(mine.get(requested)?.done){
+  let resume=document.createElement('button')
+  resume.className='link';resume.textContent='Reabrir sesión guardada de esta botella'
+  resume.onclick=async()=>{
+   if(busy||dirty&&!confirm('¿Descartar las capturas actuales y reabrir la sesión?'))return
+   let prior=await getFiles(requested)
+   if(!prior)return
+   session={...prior,r:{...prior.r,...current}}
+   dirty=false;show()
+  }
+  $('target').after(resume)
+ }
  })
 }
-function cover(k){
+async function cover(k){
  if(!embedded||session.test||session.r.id!==requested||busy)return
- if(confirm('¿Enviar la portada al Admin y cerrar el estudio? Las otras imágenes se perderán si no guardaste la sesión. Guarda la ficha en el Admin para publicar.')){dirty=false;parent.postMessage({type:'noir-cover',id:requested,photo:session.art[k],values:Object.fromEntries(['category','nom','volume','agave'].map(k=>[k,session.r[k]]))},location.origin)}
+ if(!confirm('¿Guardar la sesión en este navegador y enviar la portada al borrador del Admin? La ficha oficial solo cambia cuando la guardes allí.'))return
+ busy=true
+ try{
+  if(dirty&&!(await persist(session)))return
+  dirty=false
+  parent.postMessage({type:'noir-cover',id:requested,photo:session.art[k],values:Object.fromEntries(['category','nom','volume','agave'].map(k=>[k,session.r[k]]))},location.origin)
+ }catch(e){
+  $('processing').textContent='No se envió la portada. '+e.message
+  $('processing').scrollIntoView({block:'center'})
+ }finally{busy=false}
 }
 init().catch(()=>{$('status').textContent='No se pudo abrir el catálogo local. Habilita almacenamiento y recarga.'})

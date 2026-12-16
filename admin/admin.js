@@ -59,7 +59,7 @@ async function api(path, method='GET', payload) {
 }
 
 function closeSession(message='') {
-  $('photo-queue').value='';$('photo-report').textContent='';journal.clear(); directory=null; sourceFile=null;
+  $('campaign').open=false;$('photo-queue').value='';$('photo-report').textContent='';journal.clear(); directory=null; sourceFile=null;
   state.token = ''; state.records = []; state.regions = []; state.record = null;
   state.photo = null; state.dirty = false; state.busy = false; state.stale = false;
   state.photoTask++; state.historyTask++; state.resizing = false;
@@ -87,7 +87,12 @@ function safePhoto(value) {
 
 let archiveImages,partialIds=new Set(),noirCover=null
 function renewed(r){
- try{return !!r.photo && localStorage.getItem('noir-done-'+r.id)===String(r.version)}catch{return false}
+ try{
+  if(!r.photo)return false
+  const key='noir-done-'+r.id, mark=localStorage.getItem(key)
+  if(mark===String(r.version))localStorage.setItem(key,'photo:'+r.photo)
+  return mark===String(r.version)||mark==='photo:'+r.photo
+ }catch{return false}
 }
 function photoGroup(r){
  if(renewed(r))return 'done'
@@ -109,7 +114,7 @@ window.addEventListener('message',async e=>{
  const {id,type,photo}=e.data||{}
  if(!state.record||id!==state.record.id)return
  if(type==='noir-ready'){
- const {brand,model,nom,volume,agave,category,producer,place}=state.record
+ const {brand,model,nom,volume,agave,category,producer,place}=Object.fromEntries(FIELDS.map(k=>[k,form.elements.namedItem(k).value]))
  e.source.postMessage({type:'noir-record',id,values:{brand,model,nom,volume,agave,category,producer,place,name:displayName(state.record)}},location.origin)
  return
  }
@@ -215,7 +220,7 @@ function updateOptions() {
   $('list-acquisition').value = selectedAcquisition;
 }
 
-function render() {
+function filteredRows() {
   const terms = normalize($('search').value).trim().split(/\s+/).filter(Boolean);
   const region = $('list-region').value;
   const acquisition = $('list-acquisition').value;
@@ -231,6 +236,44 @@ function render() {
     const haystack = normalize([row.id,row.brand,row.model,row.category,row.producer,row.place,regionName(row.region),row.origin,row.shelf,row.nom].join(' '));
     return terms.every(term=>haystack.includes(term));
   });
+  return rows
+}
+function byShelf(a,b){
+ return (a.shelf||'￿').localeCompare(b.shelf||'￿','es',{numeric:true})||a.id.localeCompare(b.id,'es',{numeric:true})
+}
+function downloadInventory(name,type,body){
+ if(!state.token)return
+ const link=node('a'),url=URL.createObjectURL(new Blob([body],{type}))
+ link.href=url;link.download='Madrecita-'+new Date().toISOString().slice(0,10)+'-'+name
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
+}
+function csvCell(value){
+ const raw=String(value??'').replace(/[\r\n]+/g,' ')
+ return '"'+(/^[\s]*[=+@-]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"'
+}
+const photoLabel={missing:'Sin foto',partial:'Parcial',renew:'Por mejorar',done:'Renovada',unknown:'Sin verificar'}
+function taskList(rows){
+ const lines=[['Repisa','Folio','Marca','Presentación','Clase','Volumen','NOM','Estado fotográfico','Exhibición']]
+ for(const r of [...rows].sort(byShelf))lines.push([r.shelf,r.id,r.brand,r.model,r.category,r.volume,r.nom,photoLabel[photoGroup(r)],r.active?'Activa':'Inactiva'])
+ return '\ufeff'+lines.map(line=>line.map(csvCell).join(',')).join('\r\n')
+}
+$('campaign-next').onclick=()=>{
+ if(!state.token)return
+ const item=filteredRows().filter(r=>photoGroup(r)==='missing').sort(byShelf)[0]
+ if(item)openEditor(item)
+}
+$('campaign-list').onclick=()=>{
+ if(state.token)downloadInventory('fotografia.csv','text/csv;charset=utf-8',taskList(filteredRows()))
+}
+$('campaign-export').onclick=()=>{
+ if(!state.token||!confirm('¿Descargar todas las fichas, incluidas las inactivas y sus datos privados, en este dispositivo?'))return
+ const records=state.records.map(r=>({...r,archivePhotos:archiveImages?.get(r.id)||[],campaign:photoGroup(r)}))
+ downloadInventory('inventario.json','application/json',JSON.stringify({exportedAt:new Date().toISOString(),archiveLoaded:!!archiveImages,total:records.length,records},null,2))
+}
+function render(){
+  const rows=filteredRows()
+  $('campaign-next').disabled=!rows.some(r=>photoGroup(r)==='missing')
+  $('campaign-list').disabled=!rows.length
   const pages = Math.max(1, Math.ceil(rows.length/PAGE_SIZE));
   state.page = Math.min(state.page,pages-1);
   const active = state.records.filter(row=>row.active).length;
@@ -453,7 +496,7 @@ form.onsubmit=async event=>{
   state.busy=true;syncButtons();status('edit-status','Guardando…');
   try {
     const result=await api(record?'/api/bottles/'+encodeURIComponent(record.id):'/api/bottles',record?'PATCH':'POST',payload);
-    if(noirCover&&noirCover===payload.image){try{localStorage.setItem('noir-done-'+result.record.id,String(result.record.version))}catch{}}
+    if(noirCover&&noirCover===payload.image){try{localStorage.setItem('noir-done-'+result.record.id,'photo:'+result.record.photo)}catch{}}
     replaceRecord(result.record);state.dirty=false;editor.close();
     status('main-status',(record?'Cambios guardados en ':'Botella registrada con folio ')+result.record.id+'.');
   } catch(e) { handleWriteError(e); }
@@ -515,9 +558,13 @@ $('login-form').onsubmit=async event=>{
     $('login-panel').hidden=true; $('collection').hidden=false; $('logout').hidden=false;
     const wanted=new URLSearchParams(location.search).get('pieza');
     let term='';try{term=sessionStorage.getItem('retana-busqueda-inventario')||'';sessionStorage.removeItem('retana-busqueda-inventario');}catch{}
+    if(location.hash==='#sin-foto'){
+      $('campaign').open=true;$('photo-queue').value='missing';state.page=0;render()
+    }
     if (wanted || term) {$('search').value=wanted || term;render();}
     const piece=wanted && state.records.find(r=>r.id===wanted);
     if (piece) {openEditor(piece,false);form.elements.shelf.focus();}
+    else if(location.hash==='#sin-foto')$('campaign').scrollIntoView()
     else if (location.hash==='#memorias') $('memorias').scrollIntoView();
     else $('search').focus();
     status('login-status');

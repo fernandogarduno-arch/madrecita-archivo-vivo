@@ -45,9 +45,14 @@
           <button type="button" data-filter="all" aria-pressed="true">Todas</button><button type="button" data-filter="active" aria-pressed="false">En exhibición</button><button type="button" data-filter="inactive" aria-pressed="false">Inactivas</button>
         </div>
       </div>
-      <details style="margin:16px 0"><summary style="cursor:pointer">Campaña fotográfica · NOIR</summary>
+      <details id="campaign" style="margin:16px 0"><summary style="cursor:pointer">Campaña fotográfica · NOIR</summary>
 <label>Estado de las imágenes <select id="photo-queue"><option value="">Todo el inventario</option><option value="missing">Sin foto</option><option value="partial">Vínculos parciales</option><option value="renew">Por mejorar</option><option value="done">Renovadas con NOIR en este navegador</option></select></label>
-<p id="photo-report" class="muted"></p><small>Abre una ficha y elige Estudio NOIR en Fotografía. La marca de renovación se conserva en este navegador después de guardar la portada en el Admin.</small></details>
+<p id="photo-report" class="muted"></p><div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+<button type="button" class="secondary" id="campaign-next">Abrir primera pendiente</button>
+<button type="button" class="secondary" id="campaign-list">Descargar lista filtrada por repisa</button>
+<button type="button" class="secondary" id="campaign-export">Exportar fichas del inventario</button></div>
+<small>La lista CSV incluye todas las páginas del filtro actual. El archivo JSON incluye las fichas del inventario y referencias de imagen, sin archivos fotográficos ni historial. Guarda ambos en un lugar privado.</small>
+<p><small>Abre una ficha y elige Estudio NOIR en Fotografía. La marca de renovación se conserva en este navegador después de guardar la portada en el Admin.</small></p></details>
 <div class="list-heading"><h2>Inventario</h2><span id="count" role="status"></span></div>
       <p id="main-status" class="message" role="status"></p>
       <div id="bottles" class="inventory"></div>
