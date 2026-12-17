@@ -56,7 +56,7 @@ async function compose(im,k,t,W=2304,light=100){
  const H=W*4/3,c=canvas(W,H),g=c.getContext('2d'),edge=im.masked?null:outline(im,t)
  const gradient=(x,y,r,a,b)=>{let f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,a);f.addColorStop(1,b);return f}
  const [bx,by,bw,bh]=im.bounds||[0,0,1,1]
- const [z,rot,fy]=[[.84,0,.51],[2.06,-.095,.615],[1.32,.705,.48],[.86,0,.51]][k]
+ const [z,rot,fy]=[[.84,0,.51],[2.06,-.095,.615],[1.32,.705,.48],[.86,0,.51],[1.74,.042,.235]][k]
  const s=Math.min(H*z/(im.height*bh),W*(k===1?1.65:k===2?1.24:.82)/(im.width*bw)),w=im.width*s,h=im.height*s
  const B=w*bw,L=h*bh,base=H/2+L*(1-fy),standing=k===0||k===3
  const background=gradient(W*(k===3?.65:.32),H*.47,W*.77,k===3?'#3d382e':'#473320','#070809')

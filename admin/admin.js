@@ -86,7 +86,7 @@ function safePhoto(value) {
 }
 
 let archiveImages,partialIds=new Set(),noirCover=null
-const noirTitles=['Retrato','Detalle','Diagonal','Reverso']
+const noirTitle=(k,n)=>['Retrato','Detalle','Diagonal',n?.fourth||'Reverso'][k]
 let staged=null
 function showServerGallery(r){
  const box=$('noir-gallery')
@@ -98,9 +98,9 @@ function showServerGallery(r){
  grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin:12px 0'
  n.photos.forEach((src,k)=>{
   const card=node('div'),image=node('img'),link=node('a','Abrir original')
-  image.src=src;image.alt=noirTitles[k];image.loading='lazy';image.style.cssText='width:100%;aspect-ratio:3/4;object-fit:contain;background:#10100e;border-radius:7px'
+  image.src=src;image.alt=noirTitle(k,r.noir);image.loading='lazy';image.style.cssText='width:100%;aspect-ratio:3/4;object-fit:contain;background:#10100e;border-radius:7px'
   link.href=src;link.target='_blank';link.rel='noopener noreferrer'
-  card.append(image,node('strong',noirTitles[k]+(n.cover===k?' · Portada':'')),node('br'),link)
+  card.append(image,node('strong',noirTitle(k,r.noir)+(n.cover===k?' · Portada':'')),node('br'),link)
   const download=node('button','Descargar','inline-link')
   download.type='button';download.style.cssText='display:block;margin:8px 0'
   download.onclick=async()=>{
@@ -108,7 +108,7 @@ function showServerGallery(r){
    try{
     const res=await fetch(src,{credentials:'omit'})
     if(!res.ok)throw Error()
-    downloadInventory(r.id+'-'+noirTitles[k]+'.jpg','image/jpeg',await res.blob())
+    downloadInventory(r.id+'-'+noirTitle(k,r.noir)+'.jpg','image/jpeg',await res.blob())
    }catch{status('edit-status','No se pudo descargar la toma. Actualiza el inventario.',true)}
    finally{download.disabled=false}
   }
@@ -130,7 +130,7 @@ function showServerGallery(r){
 async function manageNoir(r,k,visible){
  if(state.busy||state.resizing||state.stale||state.record!==r)return
  if(state.dirty)return status('edit-status','Guarda primero los cambios pendientes.',true)
- if(!confirm(visible?'¿Usar '+noirTitles[k]+' como portada de '+r.id+'?':'¿Retirar la serie de exhibición y conservar las cuatro tomas en el servidor?'))return
+ if(!confirm(visible?'¿Usar '+noirTitle(k,r.noir)+' como portada de '+r.id+'?':'¿Retirar la serie de exhibición y conservar las cuatro tomas en el servidor?'))return
  state.busy=true;syncButtons()
  try{
   const payload={version:r.version,noir:{keys:r.noir.keys,cover:k,visible}}
@@ -147,7 +147,7 @@ async function manageNoir(r,k,visible){
 async function sendMasters(id,draft){
  for(let i=0;i<4;i++){
   if(draft.keys[i])continue
-  status('edit-status','Guardando en el servidor · '+(i+1)+' de 4 · '+noirTitles[i])
+  status('edit-status','Guardando en el servidor · '+(i+1)+' de 4 · '+noirTitle(i,draft))
   const response=await fetch(API_BASE.replace(/\/$/,'')+'/api/bottles/'+id+'/noir/'+i,{
    method:'POST',headers:{Authorization:'Bearer '+state.token,'Content-Type':'image/jpeg'},
    body:draft.art[i],credentials:'omit'
@@ -157,7 +157,7 @@ async function sendMasters(id,draft){
   if(!response.ok||!result.key||result.slot!==i)throw Error(result.error||'No se pudo guardar la toma. Pulsa Guardar para reintentar.')
   draft.keys[i]=result.key
  }
- return {keys:draft.keys,cover:draft.cover,visible:true}
+ return {keys:draft.keys,cover:draft.cover,visible:true,fourth:draft.fourth}
 }
 function photoGroup(r){
  if(r.noir?.keys?.length===4)return r.noir.visible?'done':'private'
@@ -182,12 +182,12 @@ window.addEventListener('message',async e=>{
  if(!state.record||id!==state.record.id)return
  if(type==='noir-ai'){
    const {slot,refs,nonce}=e.data
-   if(!Number.isInteger(slot)||slot<0||slot>3||!Array.isArray(refs)||refs.length!==2||refs.some(b=>!(b instanceof Blob)||b.type!=='image/jpeg'))return
+   if(!Number.isInteger(slot)||slot<0||slot>3||!Array.isArray(refs)||![1,2].includes(refs.length)||refs.some(b=>!(b instanceof Blob)||b.type!=='image/jpeg'))return
    const reply={type:'noir-result',id,nonce}
    try{
      const body=new FormData()
      body.append('front',refs[0],'front.jpg')
-     body.append('back',refs[1],'back.jpg')
+     if(refs[1])body.append('back',refs[1],'back.jpg')
      const res=await fetch(API_BASE.replace(/\/$/,'')+'/api/bottles/'+encodeURIComponent(id)+'/generate/'+slot,{
        method:'POST',headers:{Authorization:'Bearer '+state.token},credentials:'omit',redirect:'error',body
      })
@@ -227,7 +227,7 @@ window.addEventListener('message',async e=>{
   const preview=await resizePhoto(photo)
   if(ticket!==state.photoTask||state.record?.id!==id||!editor.open)return
   sourceFile=null;state.photo=preview;state.dirty=true
-  staged={art,cover,keys:[]};noirCover=preview
+  staged={art,cover,keys:[],fourth:e.data.fourth};noirCover=preview
   $('photo-preview').dataset.finish='original'
   picture($('photo-preview'),preview)
   $('undo-photo').hidden=false
@@ -678,7 +678,7 @@ $('login-form').onsubmit=async event=>{
     const piece=wanted && state.records.find(r=>r.id===wanted);
     if (piece) {openEditor(piece,false);if(new URLSearchParams(location.search).has('noir'))$('open-noir').click();else form.elements.shelf.focus();}
     else if(new URLSearchParams(location.search).has('noir')){
-      status('main-status','Elige la ficha y pulsa Usar estudio. Si falta, usa + Registrar botella. Tus dos fotos estarán disponibles durante 30 minutos en este navegador.')
+      status('main-status','Elige la ficha y pulsa Usar estudio. Si falta, usa + Registrar botella. Tus capturas estarán disponibles durante 30 minutos en este navegador.')
       $('search').focus()
     }
     else if(location.hash==='#sin-foto')$('campaign').scrollIntoView()

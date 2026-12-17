@@ -23,7 +23,7 @@ function publicRecord(id, original, change) {
   };
   const photos = [...(record.photos || [])];
   if(change.noir?.photos?.length===4){
-    const titles=['Retrato','Detalle','Diagonal','Reverso'],order=[0,1,2,3].filter(i=>i!==change.noir.cover)
+    const titles=['Retrato','Detalle','Diagonal',change.noir.fourth||'Reverso'],order=[0,1,2,3].filter(i=>i!==change.noir.cover)
     photos.unshift(...[change.noir.cover,...order].map((i,pos)=>({src:pos===0&&change.photo?change.photo:change.noir.photos[i],master:change.noir.photos[i],source:'Estudio NOIR',caption:titles[i],adminPhoto:true})))
   }else if (change.photo) photos.unshift({ src: change.photo, source: 'Administración de la colección', adminPhoto: true });
   const name = [clean(change.brand),clean(change.model)].filter((v,i,a)=>v && a.indexOf(v)===i).join(' · ') || original?.name || id;
