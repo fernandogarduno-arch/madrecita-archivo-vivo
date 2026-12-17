@@ -179,7 +179,25 @@ window.addEventListener('message',async e=>{
  if(e.origin!==location.origin||e.source!==$('noir-frame').contentWindow||!$('noir-modal').open||!state.token||!editor.open||state.stale||state.busy||state.resizing)return
  const {id,type,art,cover}=e.data||{}
  if(!state.record||id!==state.record.id)return
+ if(type==='noir-ai'){
+   const {slot,refs,nonce}=e.data
+   if(!Number.isInteger(slot)||slot<0||slot>3||!Array.isArray(refs)||refs.length!==2||refs.some(b=>!(b instanceof Blob)||b.type!=='image/jpeg'))return
+   const reply={type:'noir-result',id,nonce}
+   try{
+     const body=new FormData()
+     body.append('front',refs[0],'front.jpg')
+     body.append('back',refs[1],'back.jpg')
+     const res=await fetch(API_BASE.replace(/\/$/,'')+'/api/bottles/'+encodeURIComponent(id)+'/generate/'+slot,{
+       method:'POST',headers:{Authorization:'Bearer '+state.token},credentials:'omit',redirect:'error',body
+     })
+     if(!res.ok)reply.error=(await res.json().catch(()=>({}))).error||'El servidor no completó la toma.'
+     else reply.photo=await res.blob()
+   }catch{reply.error='Se perdió la conexión. Comprueba el consumo antes de reintentar.'}
+   e.source.postMessage(reply,location.origin)
+   return
+ }
  if(type==='noir-ready'){
+ api('/api/admin/ai').then(a=>e.source.postMessage({type:'noir-status',id,enabled:a.configured===true},location.origin)).catch(()=>e.source.postMessage({type:'noir-status',id,enabled:false},location.origin))
  const {brand,model,nom,volume,agave,category,producer,place}=Object.fromEntries(FIELDS.map(k=>[k,form.elements.namedItem(k).value]))
  e.source.postMessage({type:'noir-record',id,values:{brand,model,nom,volume,agave,category,producer,place,name:displayName(state.record)},active:state.record.active,hasSet:!!state.record.noir},location.origin)
  return
