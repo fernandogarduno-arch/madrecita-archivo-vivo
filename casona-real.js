@@ -37,20 +37,20 @@ export function createCasona(scene,renderer,video,compact){
  const duct=cyl(.24,.24,34,metal,-9.4,6.8,0);duct.rotation.x=Math.PI/2;
  for(let z=-15;z<17;z+=4){box(.64,.28,.38,metal,-9.4,6.77,z);box(.4,.13,.02,black,-9.06,6.74,z);}
  const shapes=[[[0,0],[.15,0],[.18,.08],[.18,.42],[.11,.55],[.055,.61],[.055,.79],[0,.81]],[[0,0],[.16,0],[.25,.12],[.25,.35],[.16,.47],[.06,.55],[.06,.73],[0,.75]],[[0,0],[.13,0],[.16,.25],[.12,.54],[.06,.64],[.055,.92],[0,.94]],[[0,0],[.18,0],[.2,.1],[.16,.5],[.07,.6],[.07,.7],[0,.72]]];
- const geos=shapes.map(p=>new T.LatheGeometry(p.map(a=>new T.Vector2(...a)),16));
+ const geos=shapes.map(p=>new T.LatheGeometry(p.map(a=>new T.Vector2(...a)),compact?10:14));
  geos.push(new T.BoxGeometry(.3,.58,.2).translate(0,.29,0));
  const colors=['#d8c486','#ece4c8','#c09a51','#7d4a23','#567761','#32665f','#25352a','#ddd7c7','#35516f','#a8492d'];
  const materials=colors.map((color,i)=>compact ? new T.MeshStandardMaterial({color,roughness:.42,metalness:.08}) : new T.MeshPhysicalMaterial({color,roughness:i===7?.52:.18,metalness:.08,clearcoat:1,envMapIntensity:.65}));
  const capGeo=new T.CylinderGeometry(.064,.064,.1,10),capMat=mat('#bba376',.36,.5),labelGeo=new T.PlaneGeometry(.16,.23);
  const labelTex=tex(64,96,(c,w,h)=>{c.fillStyle='#e1d5b7';c.fillRect(0,0,w,h);c.strokeStyle='#9d8f72';c.strokeRect(4,4,w-8,h-8);c.fillStyle='#756c53';c.fillRect(18,25,28,2);c.fillRect(12,51,40,2);c.fillRect(21,61,22,2);});const labelMat=new T.MeshStandardMaterial({map:labelTex,roughness:.9});
  const batches=new Map(),caps=[],labels=[];const dummy=new T.Object3D();
- function addBottle(x,y,z,type,scale,color,rot=Math.PI/2){const key=type+'-'+color;if(!batches.has(key))batches.set(key,[]);batches.get(key).push({x,y,z,scale,rot});const height=[.81,.75,.94,.72,.58][type];caps.push({x,y:y+height*scale,z,scale,rot});const depth=type===1?.255:type===4?.105:.185;labels.push({x:x+Math.sin(rot)*depth*scale,y:y+.3*scale,z:z+Math.cos(rot)*depth*scale,scale,rot});bottleCount++;}
+ function addBottle(x,y,z,type,scale,color,rot=Math.PI/2){const key=type+'-'+(!compact&&color===7?7:0)+'-'+(x<-3.5?1:0);if(!batches.has(key))batches.set(key,[]);batches.get(key).push({x,y,z,scale,rot,color});const height=[.81,.75,.94,.72,.58][type];caps.push({x,y:y+height*scale,z,scale,rot});const depth=type===1?.255:type===4?.105:.185;labels.push({x:x+Math.sin(rot)*depth*scale,y:y+.3*scale,z:z+Math.cos(rot)*depth*scale,scale,rot});bottleCount++;}
  // Continuidad de colección al fondo, sólo donde existe evidencia general.
  for(let row=0;row<7;row++){const y=.5+row*.82;box(7,.08,.75,wood,-7.2,y,-17.35);for(let c=0;c<14;c++)addBottle(-10.25+c*.47,y+.04,-17.25,Math.floor(rand()*5),.68,Math.floor(rand()*10),0);}
  for(const x of [-10.7,-7.2,-3.7])box(.12,6.65,.14,black,x,3.3,-16.98);
  for(const y of [4.3,5.12,5.94,6.76]){box(13.5,.08,.7,wood,3.35,y,-17.35);for(let c=0;c<25;c++)addBottle(-3+c*.51,y+.04,-17.25,Math.floor(rand()*4),.62,Math.floor(rand()*10),0);}
  for(const x of [-3.5,0,3.5,7,10.5])box(.1,3.1,.12,black,x,5.42,-17);
- for(const [key,list] of batches){const [type,color]=key.split('-').map(Number);const inst=new T.InstancedMesh(geos[type],materials[color],list.length);list.forEach((p,i)=>{dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,p.rot,0);dummy.scale.setScalar(p.scale);dummy.updateMatrix();inst.setMatrixAt(i,dummy.matrix);});inst.receiveShadow=true;scene.add(inst);}
+ for(const [key,list] of batches){const [type,color]=key.split('-').map(Number);const inst=new T.InstancedMesh(geos[type],materials[color].clone(),list.length);inst.material.color.set(0xffffff);list.forEach((p,i)=>{inst.setColorAt(i,materials[p.color].color);dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,p.rot,0);dummy.scale.setScalar(p.scale);dummy.updateMatrix();inst.setMatrixAt(i,dummy.matrix);});inst.receiveShadow=true;scene.add(inst);}
  for(const [geo,material,list] of [[capGeo,capMat,caps],[labelGeo,labelMat,labels]]){const inst=new T.InstancedMesh(geo,material,list.length);list.forEach((p,i)=>{dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,p.rot,0);dummy.scale.setScalar(p.scale);dummy.updateMatrix();inst.setMatrixAt(i,dummy.matrix);});scene.add(inst);}
  const photoWall=createPhotoWall({THREE:T,scene,renderer,selectables,markerPoints,obstacles});
  function sofa(x,z,rot,w=5.4){const g=new T.Group();g.position.set(x,0,z);g.rotation.y=rot;scene.add(g);rounded(w,.35,1.65,fabric,0,.42,0,g);rounded(w,.9,.34,fabric,0,1.05,.65,g);for(const xx of [-w/2+.12,w/2-.12])rounded(.28,.65,1.65,fabric,xx,.77,0,g);for(let i=0;i<3;i++){rounded((w-.7)/3-.03,.24,1.2,fabric,(i-1)*(w-.7)/3,.73,-.1,g);const p=rounded(.68,.62,.2,pillow,(i-1)*(w-.7)/3,1.13,.4,g);p.rotation.z=(i-1)*.1;}for(const xx of [-w/2+.3,w/2-.3])for(const zz of [-.55,.55])cyl(.055,.055,.25,black,xx,.12,zz,g);}
@@ -101,5 +101,22 @@ export function createCasona(scene,renderer,video,compact){
  scene.add(new T.HemisphereLight('#a9b6bc','#52473a',.49));
  const sun=new T.DirectionalLight('#ffdfb8',.48);sun.position.set(8,9,13);sun.target.position.set(-7,1,-4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:.1,far:65});sun.shadow.normalBias=.04;scene.add(sun,sun.target);
  for(const z of [-12,-3,7]){const l=new T.PointLight('#ffcc87',47,13,2);l.position.set(-8.8,4,z);scene.add(l);}
+ // Agrupar sólo elementos fijos de la arquitectura, por material y zona.
+ scene.updateMatrixWorld(true);
+ const groups=new Map();
+ scene.traverse(o=>{
+   if(o.geometry!==cube||o.isInstancedMesh||o.material.transparent||selectables.includes(o))return;
+   const key=[o.material.uuid,o.castShadow,Math.floor(o.matrixWorld.elements[14]/8)].join('/');
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(o);
+ });
+ for(const list of groups.values()){
+   if(list.length<3)continue;
+   const batch=new T.InstancedMesh(cube,list[0].material,list.length);
+   batch.castShadow=list[0].castShadow;
+   batch.receiveShadow=true;
+   list.forEach((o,i)=>{batch.setMatrixAt(i,o.matrixWorld);o.removeFromParent();});
+   scene.add(batch);
+ }
  return {selectables,obstacles,markerPoints,screen,addStations:photoWall.addStations,stoneReady:Promise.all([floorMaterial.userData.ready,barMaterial.userData.ready,wallsReady]),photoWallReady:photoWall.ready,playScreen:()=>{screenMat.map=videoTexture;screenMat.needsUpdate=true;},bottleCount};
 }

@@ -3,7 +3,7 @@ import {reservaViews} from './reserva-retana.js';
 import * as THREE from './vendor/three.module.js';
 import {welcomePath, easeBetween} from './recorrido-bienvenida.js';
 import {mountPlaque, entranceView} from './placa-madrecita.js';
-import {createCasona} from './casona-real.js';
+import {createCasona} from './casona-real.js?v=fluidez1';
 
 const $=id=>document.getElementById(id);
 import {pieces as inaugural} from './seleccion.js';
@@ -48,7 +48,7 @@ document.querySelector('#collection .count').textContent=String(pieces.length).p
 if(!pieces.length) $('piece-list').textContent=publication?'No hay piezas activas en esta exposición.':'La colección no se pudo confirmar. Recarga para volver a intentarlo.';
 pieces.forEach((p,i)=>{const b=document.createElement('button');b.className='piece-card';for(const [tag,value] of [['span','0'+(i+1)+' / '+p.theme],['h3',p.name],['p','Descubrir esta pieza ↗']]){const n=document.createElement(tag);n.textContent=value;b.append(n);}b.onclick=()=>{$('collection-dialog').close();if(ready){enter();goTo(i);}else openPiece(i);};$('piece-list').append(b);});
   if (ready) {
-    casona.addStations(pieces);
+    casona.addStations(pieces);invalidate();
     bottles.splice(0,bottles.length,...casona.selectables,plaque.face);
     mountMarkers();
     $('guided').disabled = $('tour').disabled = !pieces.length;
@@ -146,15 +146,29 @@ if (location.hash === '#pelicula') openTrailer(false);
 function mountMarkers() {
  pieces.forEach((p,i)=>{const marker=document.createElement('button');marker.className='marker';marker.textContent=`0${i+1}`;marker.setAttribute('aria-label',`Ir a ${p.name}`);marker.onclick=()=>goTo(i);$('markers').append(marker);markers.push(marker);});
 }
+let dirty=true, fullRatio, movingRatio, lastMove=-Infinity, slowFrames=0;
+const previousPosition=new THREE.Vector3();
+let lastYaw,lastPitch,lastModal,lastLocked,lastSelected,lastGuided,lastMovie,lastHud=0;
+function invalidate(){dirty=true;}
+function refreshLighting(){
+ if(renderer?.shadowMap.enabled)renderer.shadowMap.needsUpdate=true;
+ invalidate();
+}
 function build(){
  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.08,100);camera.rotation.order='YXZ';[yaw,pitch]=entranceView(camera);
- renderer=new THREE.WebGLRenderer({antialias:!compact3D,powerPreference:compact3D?'default':'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,compact3D?1:1.5));renderer.shadowMap.enabled=!compact3D;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.84;renderer.outputColorSpace=THREE.SRGBColorSpace;$('world').append(renderer.domElement);
+ fullRatio=Math.min(devicePixelRatio,compact3D?1:1.5,Math.sqrt(2800000/(innerWidth*innerHeight)));
+ movingRatio=fullRatio;
+ renderer=new THREE.WebGLRenderer({antialias:!compact3D,powerPreference:compact3D?'default':'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(fullRatio);renderer.shadowMap.enabled=!compact3D;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.84;renderer.outputColorSpace=THREE.SRGBColorSpace;$('world').append(renderer.domElement);
  renderer.domElement.addEventListener('webglcontextlost', event => {
    event.preventDefault();
    showLightEntrance();
  });
  renderer.debug.onShaderError = () => showLightEntrance();
  casona=createCasona(scene,renderer,film,compact3D);plaque=mountPlaque(scene,renderer);bottles.push(...casona.selectables,plaque.face);
+ THREE.DefaultLoadingManager.onLoad=invalidate;
+ renderer.shadowMap.autoUpdate=false;
+ refreshLighting();
+ Promise.allSettled([casona.stoneReady,casona.photoWallReady]).then(invalidate);
  clock=new THREE.Clock();ready=true;
  document.documentElement.dataset.worldReady='';
  if(document.documentElement.dataset.entry==='light') delete document.documentElement.dataset.entry;
@@ -164,7 +178,7 @@ function build(){
 let cabinetStarted = false;
 function enter() {
   if (!ready || entered) return;
-  entered = true;
+  entered = true;invalidate();
   $('hero-background').hidden = true;
   $('welcome').hidden = true;
   $('hud').hidden = false;
@@ -172,7 +186,7 @@ function enter() {
   void playWelcome();
   if (!cabinetStarted && !new URLSearchParams(location.search).has('exhibir')) {
     cabinetStarted = true;
-    import('./especiales/montaje-3d.js').then(m => m.mountCabinet(THREE,scene,casona,bottles)).catch(err => {
+    import('./especiales/montaje-3d.js').then(m => m.mountCabinet(THREE,scene,casona,bottles)).finally(refreshLighting).catch(err => {
       cabinetStarted = false;
       console.warn('Gabinete no disponible',err);
     });
@@ -195,7 +209,7 @@ function routeTo(to,target,welcome=false){
  }
  return true;
 }
-function goTo(i){if(!ready||i<0||i>=pieces.length)return;enter();document.exitPointerLock?.();keys.clear();selected=i;guided=true;const p=pieces[i];const to=new THREE.Vector3(-8.3,2.55,p.z+1.15);routeTo(to,new THREE.Vector3(p.x,2.6,p.z));$('tour').textContent='Salir de la visita guiada';$('tour-caption').textContent=`Mirada ${i+1} de ${pieces.length} · ${p.theme.split(' / ')[0].toLowerCase()}`;hint(i);}
+function goTo(i){if(!ready||i<0||i>=pieces.length)return;enter();document.exitPointerLock?.();keys.clear();selected=i;guided=true;const p=pieces[i];const to=new THREE.Vector3(-8.3,2.55,p.z+(p.station===4?-.55:1.15));routeTo(to,new THREE.Vector3(p.x,2.6,p.z));$('tour').textContent='Salir de la visita guiada';$('tour-caption').textContent=`Mirada ${i+1} de ${pieces.length} · ${p.theme.split(' / ')[0].toLowerCase()}`;hint(i);}
 function visitZone(zone){enter();keys.clear();guided=true;selected=-1;hint(-1);const views={walls:{from:[-8.25,2.65,11.25],to:[3.65,2.65,-2.1],text:'El comedor y la pantalla'},...reservaViews,lounge:{from:[.5,2.55,4],to:[-4.2,1.5,3],text:'El lounge · frente al muro de la colección'},screen:{from:[4,2.55,-12.5],to:[.1,2.3,-15.8],text:'La pantalla · memoria en movimiento'}};const v=views[zone];routeTo(new THREE.Vector3(...v.from),new THREE.Vector3(...v.to));$('tour-caption').textContent=v.text;$('tour').textContent='Salir de la visita guiada';}
 $('bar').onclick=()=>visitZone('bar');$('lounge').onclick=()=>visitZone('lounge');$('dining').onclick=()=>visitZone('dining');
 async function toggleFilm(){if(!ready)return;if(film.paused){waitingForGesture=false;audio.pause();$('sound').innerHTML='Sonido <span>○</span>';$('sound').setAttribute('aria-pressed','false');visitZone('screen');try{await film.play();casona.playScreen();$('screen-toggle').textContent='Pausar película';$('screen-toggle').setAttribute('aria-pressed','true');}catch{toast('Pulsa de nuevo para reproducir la película.');}}else{film.pause();$('screen-toggle').textContent='Ver película ▶';$('screen-toggle').setAttribute('aria-pressed','false');}}
@@ -248,17 +262,35 @@ function advanceCamera(dt, elapsed) {
   if(progress===1) tween=null;
 }
 
-function animate(){if(!ready)return;requestAnimationFrame(animate);if(document.hidden)return;if(!entered){clock.getDelta();return;}const elapsed=clock.getDelta(), dt=Math.min(elapsed,.04);if(entered&&!isModal()){if(tween) advanceCamera(dt,elapsed);else move(dt);if(!guided){let best=-1,dist=4.5;pieces.forEach((p,i)=>{const d=Math.hypot(camera.position.x-p.x,camera.position.z-p.z);if(d<dist){best=i;dist=d;}});if(best!==nearest){nearest=best;hint(best);}}}camera.rotation.set(pitch,yaw,0,'YXZ');try {renderer.render(scene,camera);} catch(error) {console.warn('Render 3D',error);showLightEntrance();return;}
+function animate(){if(!ready)return;requestAnimationFrame(animate);if(document.hidden)return;if(!entered){clock.getDelta();return;}const elapsed=clock.getDelta(), dt=Math.min(elapsed,.04);if(entered&&!isModal()){if(tween) advanceCamera(dt,elapsed);else move(dt);if(!guided){let best=-1,dist=4.5;pieces.forEach((p,i)=>{const d=Math.hypot(camera.position.x-p.x,camera.position.z-p.z);if(d<dist){best=i;dist=d;}});if(best!==nearest){nearest=best;hint(best);}}}const now=performance.now(),modal=isModal();
+ const moved=!previousPosition.equals(camera.position)||lastYaw!==yaw||lastPitch!==pitch;
+ if(moved){
+   if((keys.size||tween||drag||now-lastMove<350) && elapsed>.028)slowFrames++;
+   else slowFrames=0;
+   if(slowFrames>=4)movingRatio=Math.min(fullRatio*.75,compact3D ? .75 : 1);
+   lastMove=now;
+ }
+ const ratio=moved||now-lastMove<320?movingRatio:fullRatio;
+ if(renderer.getPixelRatio()!==ratio){renderer.setPixelRatio(ratio);invalidate();}
+ // Conservar la imagen al detenerse. Las vitrinas independientes pueden girar.
+ if(!dirty&&!moved&&lastHud>=lastMove&&!exhibitRoute&&frames>=6&&modal===lastModal&&lastLocked===locked&&
+    lastSelected===selected&&lastGuided===guided&&lastMovie===film.currentTime&&film.paused)return;
+ const updateHud=dirty||!moved||now-lastHud>=48||lastGuided!==guided||lastSelected!==selected;
+ dirty=false;
+ previousPosition.copy(camera.position);
+ lastYaw=yaw;lastPitch=pitch;lastModal=modal;lastLocked=locked;
+ lastSelected=selected;lastGuided=guided;lastMovie=film.currentTime;
+ camera.rotation.set(pitch,yaw,0,'YXZ');try {renderer.render(scene,camera);} catch(error) {console.warn('Render 3D',error);showLightEntrance();return;}
  if(!ready)return;
  if(document.documentElement.dataset.entry==='loading')delete document.documentElement.dataset.entry;
- if(frames++%2===0&&!exhibitRoute){updateMarkers();if(entered)mapDraw();}}
+ frames++;if(!exhibitRoute&&updateHud){lastHud=now;updateMarkers();mapDraw();}}
 function resizeWorld() {
   if (!ready) return;
   const width=world.clientWidth,height=world.clientHeight;
   if (!width || !height) return;
   camera.aspect=width/height;
   camera.updateProjectionMatrix();
-  renderer.setSize(width,height);
+  renderer.setSize(width,height);invalidate();
   if (exhibitView) frameExhibit(exhibitView);
 }
 let exhibitView=null;
