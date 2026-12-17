@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
 const fields={name:'Nombre de la botella',brand:'Marca',model:'Presentación',category:'Clase',nom:'NOM',producer:'Productor',volume:'Volumen',abv:'Alcohol',agave:'Agave',typePercent:'Porcentaje consignado',origin:'Origen',regionName:'Región',place:'Localidad',geoSource:'Referencia geográfica',detail:'Descripción',comments:'Comentarios',shelf:'Ubicación física',barcode:'Código de barras'}
 let base=[],mine=new Map(),filter=0,limit=40,target=null,shots=[],urls=[],session,db,busy=false,dirty=false,view=0
+let fullShots=[]
 let publishActive=false,priorSet=false
 let names=['Retrato','Detalle','Diagonal','Reverso']
 const camera='<svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>'
@@ -8,18 +9,24 @@ function url(b){let u=URL.createObjectURL(b);urls.push(u);return u}
 function release(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[]}
 function inputs(){
  $('uploads').innerHTML=['Frente','Reverso'].map((n,i)=>'<div class="slot">'+(shots[i]?'<img alt="'+n+'" src="'+url(shots[i])+'">':'<svg class="bottle" viewBox="0 0 80 110"><path d="M32 6h16v8H32zM33 14v21Q33 39 26 42Q17 46 17 53V99Q17 105 23 105H57Q63 105 63 99V53Q63 46 54 42Q47 39 47 35V14M33 20h14M18 98h44M23 57h34v32H23Z"/>'+(i?'<path d="M28 63h24m-24 5h24m-24 5h18m-18 5h24m-24 3h24m-24 3h24"/>':'<image href="logo.svg" x="30" y="60" width="20" height="25"/>')+'</svg>')+'<strong>'+n+'</strong>'+[0,1].map(j=>'<input hidden type="file" accept="image/*" '+(j?'':'capture="environment"')+' onchange="take(this,'+i+')"><button class="'+(j?'link':'')+'" onclick="this.previousElementSibling.click()">'+(j?'Subir foto':camera+(shots[i]?'Repetir':'Tomar foto'))+'</button>').join('')+'</div>').join('')
- $('create').disabled=!shots[0]||!shots[1]||busy
+ document.querySelectorAll('#uploads .slot').forEach((el,i)=>{
+  if(!shots[i])return
+  const b=document.createElement('button');b.textContent='Encuadrar';b.disabled=busy;b.onclick=()=>focusBottle(i);el.querySelector('strong').after(b)
+ })
+ const disabled=!shots[0]||!shots[1]||busy
+ $('create').disabled=disabled
+ if($('artistic'))$('artistic').disabled=disabled||(embedded&&!aiEnabled)
  $('target').innerHTML=target?esc(target.id+' · '+target.name+' · '+target.category):''
 }
 async function take(input,i){
  let f=input.files[0];if(!f||busy)return
- try{let im=await createImageBitmap(f);if(Math.min(im.width,im.height)<100)throw Error();im.close();shots[i]=f;dirty=true;inputs();$('status').textContent=''}catch{$('status').textContent='No se pudo abrir la foto. Usa JPEG, PNG o WebP.'}
+ try{let im=await createImageBitmap(f);if(Math.min(im.width,im.height)<100)throw Error();im.close();fullShots[i]=shots[i]=f;dirty=true;inputs();$('status').textContent=''}catch{$('status').textContent='No se pudo abrir la foto. Usa JPEG, PNG o WebP.'}
 }
 function go(i){view=i;document.querySelectorAll('main>section').forEach((e,j)=>e.hidden=i!==j);document.querySelectorAll('nav button').forEach((e,j)=>e.classList.toggle('active',j===(i===1?filter===1?1:2:i===2?3:0)));if(i===1)catalog();if(i===2)saved();scrollTo(0,0)}
 function pending(){filter=1;$('query').value='';go(1)}
 function reset(r=null){
  if(busy||dirty&&!confirm('¿Descartar los cambios sin guardar?'))return false
- dirty=false;release();target=r;shots=[];session=null;$('start').hidden=false;$('work').hidden=true;$('work').innerHTML='';$('status').textContent='';$('modal').close();inputs();go(0);return true
+ dirty=false;release();target=r;fullShots=[];shots=[];session=null;$('start').hidden=false;$('work').hidden=true;$('work').innerHTML='';$('status').textContent='';$('modal').close();inputs();go(0);return true
 }
 function request(r){return new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 async function init(){
@@ -84,21 +91,29 @@ async function demo(){
  if(!reset())return
  let b=await(await fetch('../botella/referencia-cava.webp')).blob();shots=[b,b];inputs();await make(true)
 }
-async function make(test=false){
+async function make(test=false,artistic=false){
  if(busy)return;busy=true;inputs();$('status').textContent='Leyendo las etiquetas en este dispositivo…'
  try{
+ if(artistic&&session&&aiDraft.has(session)&&session.originals.every((b,i)=>b===shots[i])){
+  busy=false;await generateSeries(session,$('artistic'),$('status'));return
+ }
  let images=[];for(let b of shots){let im=await createImageBitmap(b);images.push(scaled(im,4096));im.close()}
  let ocr='',warning=''
  try{ocr=await labels(test?images.slice(0,1):images)}catch{warning='No se pudo iniciar el OCR. Revisa los datos manualmente.'}
  let r=target||{id:'N-'+crypto.randomUUID().slice(0,8),name:test?'Reserva Retana · Demostración':'',category:''}
  session={r:{...r},ocr,warning,test,originals:[...shots],images,t:42,light:100,width:images.every(im=>im.height>=3000)&&(!navigator.deviceMemory||navigator.deviceMemory>=6)?3072:2304}
  if(!target)for(let [k,v] of Object.entries(read(ocr)))if(v)session.r[k]=v
+ if(artistic){
+  busy=false
+  await generateSeries(session,$('artistic'),$('status'))
+  return
+ }
  await render();dirty=!test;show()
  }catch(e){$('status').textContent='No se completó la sesión. Intenta con fotos JPEG de menor tamaño.';console.warn(e)}
  finally{busy=false;inputs()}
 }
 async function render(){
- let s=session,art=[],mode='IA · U²-Net'
+ let s=session,art=[],mode='U²-Net'
  for(let i of [0,1]){
  let cut
  try{cut=await isolate(s.images[i],s.t);if(!s.t)mode='Fondo original'}catch{cut=s.images[i];mode='Recorte por contraste · revisa los bordes'}
@@ -108,12 +123,22 @@ async function render(){
  }
  if(cut!==s.images[i])cut.width=1
  }
- s.art=art;s.mode=mode;aiDraft.delete(s)
+ s.art=art;s.mode='Vista previa local · Sin OpenAI · '+mode;aiDraft.delete(s)
 }
 function show(){
  release();let s=session,r=s.r
  $('start').hidden=true;$('work').hidden=false
  $('work').innerHTML='<div class="tag" id="folio">'+r.id+'</div><h1 id="title">'+esc(r.name||'Nueva botella')+'</h1><p>'+(s.test?'Prueba con una sola imagen de referencia. El reverso se ilustra con el frente y esta prueba no se guarda. ':'')+esc(s.mode)+' · '+s.width+' × '+s.width*4/3+' px · JPEG</p><div class="grid">'+s.art.map((b,k)=>'<div><img alt="'+names[k]+'" onclick="zoom(this)" src="'+url(b)+'"><h3>'+names[k]+'</h3><button onclick="download('+k+')">Descargar</button></div>').join('')+'</div><details><summary>Ajustar luz, recorte y resolución</summary><div class="tools"><label>Recorte IA · 0 conserva el fondo<input type="range" id="cut" min="0" max="90" value="'+s.t+'"></label><label>Luminosidad<input type="range" id="light" min="60" max="145" value="'+s.light+'"></label><label><input style="width:auto" type="checkbox" id="large" '+(s.width===3072?'checked':'')+'> 3072 × 4096 px</label><button onclick="redo(this)">Volver a procesar sin OpenAI</button></div><small>Comprueba el contorno del vidrio y la nitidez al ampliar. El tamaño de salida no garantiza detalle de impresión.</small></details><div id="processing" role="status"></div><h3>Ficha de la botella</h3><div id="matching"></div><div id="comparisons"></div><details><summary>Texto de las etiquetas y originales</summary><div class="grid">'+s.originals.map(b=>'<img alt="Captura" onclick="zoom(this)" src="'+url(b)+'">').join('')+'</div><textarea readonly>'+esc(s.ocr||s.warning||'No se reconoció texto.')+'</textarea></details><div id="data" class="fields"></div><div class="tools">'+(s.test?'':'<button class="gold" onclick="save(this)">Guardar sesión</button>')+'<button onclick="pack(this)">Descargar ZIP</button><button onclick="reset()">Nueva botella</button><button onclick="pending()">Ver pendientes</button></div><p id="notice" role="status"></p>'
+ if(!s.test){
+ const generated=s.mode?.startsWith('OpenAI')
+ if(!generated){
+  $('title').insertAdjacentHTML('afterend','<p style="color:var(--gold)">Vista previa local. Si aparecen otras botellas, ajusta el encuadre antes de generar la serie.</p><div class="tools"><button id="refocus">Volver a encuadrar</button></div>')
+  $('refocus').onclick=()=>{if(busy)return;target=s.r.id.startsWith('N-')?null:s.r;shots=[...s.originals];if(!fullShots.length)fullShots=[...shots];$('work').hidden=true;$('work').innerHTML='';$('start').hidden=false;$('status').textContent='';inputs();go(0)}
+  if(!embedded){
+   const b=document.createElement('button');b.className='gold';b.textContent='Continuar con OpenAI en Admin';b.onclick=()=>handoff(s.originals,s.r);$('refocus').before(b)
+  }
+ }else $('work').querySelector('details').hidden=true
+ }
  if(embedded&&!s.test){
  aiPanel(s)
 
@@ -198,7 +223,7 @@ window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
 const params=new URLSearchParams(location.search),requested=params.get('pieza'),embedded=parent!==window&&params.get('admin')==='1'
 if(!embedded){
  const entry=document.createElement('a')
- entry.href='/admin/#sin-foto';entry.textContent='Fotografiar pendientes y publicar desde el Admin'
+ entry.href='/admin/#sin-foto';entry.textContent='Abrir pendientes en el Admin'
  entry.style.cssText='display:block;text-align:center;color:var(--gold);font-size:14px;margin:12px auto'
  $('uploads').before(entry)
 }
@@ -216,6 +241,7 @@ if(embedded){
  publishActive=e.data.active===true;priorSet=!!e.data.hasSet
  const current={...r,...e.data.values,id:requested}
  reset(current)
+ importShots()
  if(mine.get(requested)?.done){
   let resume=document.createElement('button')
   resume.className='link';resume.textContent='Reabrir sesión guardada de esta botella'
@@ -247,6 +273,15 @@ async function cover(k){
 init().catch(()=>{$('status').textContent='No se pudo abrir el catálogo local. Habilita almacenamiento y recarga.'})
 
 const aiDraft=new WeakMap()
+$('create').textContent='Ver vista previa local sin OpenAI'
+$('create').className='link'
+const primary=document.createElement('button')
+primary.id='artistic';primary.className='gold';primary.disabled=true;primary.style.width='100%'
+primary.textContent=embedded?'Generar 4 fotos NOIR con OpenAI':'Continuar con OpenAI en Admin'
+primary.onclick=()=>embedded?make(false,true):handoff(shots,target)
+$('create').before(primary)
+document.querySelector('#start article > p').textContent='Fotografía una sola botella de frente y de atrás. Si hay otras, usa Encuadrar en cada foto para dejar solo la elegida.'
+if(!embedded)primary.insertAdjacentHTML('afterend','<small>La sesión artística se genera desde el Admin. Las dos capturas se conservan en este navegador al continuar.</small>')
 let aiEnabled=false
 if(embedded){
  const hint=document.createElement('p')
@@ -255,7 +290,8 @@ if(embedded){
  window.addEventListener('message',e=>{
   if(e.origin!==location.origin||e.source!==parent||e.data?.id!==requested||e.data.type!=='noir-status')return
   aiEnabled=e.data.enabled===true
-  hint.textContent=aiEnabled?'OpenAI configurado. Después de procesar las dos fotos podrás generar la serie artística con costo por uso.':'OpenAI sin confirmar. Puedes procesar tus fotos en este dispositivo.'
+  hint.textContent=aiEnabled?'OpenAI configurado · Generación con costo por uso. Verifica la botella antes de confirmar.':'OpenAI sin confirmar. Puedes procesar tus fotos en este dispositivo.'
+  inputs()
   if($('aiStart'))$('aiStart').disabled=!aiEnabled
  })
 }
@@ -281,11 +317,14 @@ function aiPanel(s){
  const button=$('aiStart'),info=$('aiProgress')
  button.disabled=!aiEnabled
  info.textContent=aiEnabled?'Revisa letras, sellos y forma de la botella antes de publicar. La IA puede modificarlos.':'OpenAI sin confirmar. La serie local sigue disponible.'
- button.onclick=async()=>{
+ button.onclick=()=>generateSeries(s,button,info)
+}
+async function generateSeries(s,button,info){
   const draft=aiDraft.get(s)||[]
-  if(busy||!aiEnabled||!confirm('¿Enviar frente y reverso a OpenAI para generar '+(4-draft.length)+' fotos en alta calidad? Se cobra por uso. La publicación se confirma por separado.'))return
+  if(busy||!aiEnabled)return
+  if(!confirm('¿Enviar las dos fotos de '+(s.r.name||requested)+' a OpenAI para generar '+(4-draft.length)+' fotos en alta calidad? Se cobra por uso. La publicación se confirma por separado.')){info.textContent='Generación cancelada. No se enviaron fotos.';return}
   aiDraft.set(s,draft)
-  busy=button.disabled=true
+  busy=button.disabled=true;inputs();info.scrollIntoView({block:'center'})
   try{
    const refs=[]
    for(const file of s.originals){
@@ -307,7 +346,73 @@ function aiPanel(s){
    aiDraft.delete(s);show()
   }catch(e){
    info.textContent=e.message+' Se conservan '+draft.length+' de 4 tomas mientras mantengas abierta esta sesión. La galería sigue sin cambios.'
-   button.textContent='Reintentar desde '+names[draft.length]
-  }finally{busy=button.disabled=false}
+   if(button.id==='aiStart')button.textContent='Reintentar desde '+names[draft.length]
+  }finally{busy=button.disabled=false;inputs()}
+}
+
+async function handoff(files,record){
+ if(busy||!db||files.length!==2)return
+ const id=crypto.randomUUID()
+ try{
+  const tx=db.transaction('files','readwrite'),store=tx.objectStore('files')
+  const cursor=store.openCursor(IDBKeyRange.bound('transfer:','transfer;'))
+  cursor.onsuccess=()=>{const c=cursor.result;if(c){if(c.value.expires<Date.now())c.delete();c.continue()}}
+  store.put({files,expires:Date.now()+1800000},'transfer:'+id)
+  await new Promise((yes,no)=>{tx.oncomplete=yes;tx.onabort=no})
+  const next=new URL('/admin/',location.origin)
+  next.searchParams.set('noir',id)
+  if(/^(RET-\d{4}|MR-[A-F0-9]{16})$/.test(record?.id))next.searchParams.set('pieza',record.id)
+  dirty=false;location.assign(next.href)
+ }catch{alert('No se pudieron conservar las fotos. Abre el Admin y cárgalas desde Usar estudio.')}
+}
+async function importShots(){
+ const id=params.get('noir')
+ if(!/^[a-f0-9-]{36}$/.test(id))return
+ try{
+  const draft=await request(db.transaction('files').objectStore('files').get('transfer:'+id))
+  if(!draft||draft.expires<Date.now())throw Error()
+  if(!confirm('¿Usar las dos capturas para '+target.name+' ('+requested+')?'))return
+  setTimeout(()=>db.transaction('files','readwrite').objectStore('files').delete('transfer:'+id),Math.max(1,draft.expires-Date.now()))
+  fullShots=[...draft.files];shots=[...draft.files];dirty=true;inputs()
+  $('status').textContent='Fotos recuperadas. Revisa ambos encuadres antes de generar.'
+ }catch{$('status').textContent='Las fotos temporales ya no están disponibles. Vuelve a cargarlas.'}
+}
+async function focusBottle(i){
+ if(busy)return
+ const original=fullShots[i]||shots[i],im=await createImageBitmap(original)
+ const preview=scaled(im,1050)
+ im.close()
+ popup('<h3>'+(i?'Reverso':'Frente')+' · Encuadrar</h3><p>Arrastra de una esquina a la opuesta alrededor de la botella. Incluye tapón y base. Puedes repetir el trazo.</p><canvas id="framePhoto" style="display:block;max-width:100%;max-height:48dvh;margin:auto;touch-action:none;cursor:crosshair"></canvas><div class="tools"><button id="acceptCrop" class="gold" disabled>Usar encuadre</button><button id="whole">Foto completa</button></div><small id="cropNote" role="status"></small>')
+ $('modal').scrollTop=0
+ const c=$('framePhoto'),g=c.getContext('2d')
+ c.width=preview.width;c.height=preview.height;g.drawImage(preview,0,0)
+ let anchor,box
+ function point(e){
+  const r=c.getBoundingClientRect()
+  return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]
+ }
+ c.onpointerdown=e=>{if(!e.isPrimary)return;anchor=point(e);c.setPointerCapture(e.pointerId);$('acceptCrop').disabled=true}
+ c.onpointermove=e=>{
+  if(!anchor||!e.isPrimary)return
+  const [a,b]=anchor,[x,y]=point(e)
+  box=[Math.min(a,x),Math.min(b,y),Math.abs(a-x),Math.abs(b-y)]
+  const rect=box.map((v,j)=>v*(j%2?c.height:c.width))
+  g.drawImage(preview,0,0);g.fillStyle='#000b';g.fillRect(0,0,c.width,c.height)
+  if(rect[2]&&rect[3])g.drawImage(preview,...rect,...rect)
+  g.strokeStyle='#f7d58c';g.lineWidth=4;g.strokeRect(...rect)
+  $('acceptCrop').disabled=rect[2]<35||rect[3]<50
+ }
+ c.onpointerup=e=>{c.onpointermove(e);anchor=null}
+ c.onpointercancel=()=>{anchor=null}
+ function apply(file){shots[i]=file;dirty=true;inputs();$('modal').close();$('status').textContent='Comprueba que solo aparezca la botella de la ficha.'}
+ $('whole').onclick=()=>apply(original)
+ $('acceptCrop').onclick=async()=>{
+  try{
+   const src=await createImageBitmap(original)
+   const [x,y,w,h]=box.map((v,j)=>Math.round(v*(j%2?src.height:src.width)))
+   const scale=Math.min(1,4096/Math.max(w,h)),out=canvas(Math.round(w*scale),Math.round(h*scale))
+   out.getContext('2d').drawImage(src,x,y,w,h,0,0,out.width,out.height);src.close()
+   apply(await blob(out,.98))
+  }catch{$('cropNote').textContent='No se pudo aplicar el encuadre. Intenta de nuevo.'}
  }
 }

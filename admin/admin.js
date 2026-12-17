@@ -172,7 +172,8 @@ $('noir-modal').onclose=()=>$('noir-frame').removeAttribute('src')
 editor.addEventListener('close',()=>{if($('noir-modal').open)$('noir-modal').close();noirCover=null;staged=null;$('noir-gallery').replaceChildren()})
 $('open-noir').onclick=()=>{
  if(!state.token||state.busy||state.resizing||state.stale||!state.record)return
- $('noir-frame').src='/fotos/?admin=1&pieza='+encodeURIComponent(state.record.id)
+ const draft=new URLSearchParams(location.search).get('noir')
+ $('noir-frame').src='/fotos/?admin=1&pieza='+encodeURIComponent(state.record.id)+(draft?'&noir='+encodeURIComponent(draft):'')
  $('noir-modal').showModal()
 }
 window.addEventListener('message',async e=>{
@@ -606,6 +607,10 @@ form.onsubmit=async event=>{
     const result=await api(record?'/api/bottles/'+encodeURIComponent(record.id):'/api/bottles',record?'PATCH':'POST',payload);
     if(payload.noir&&result.record.noir?.keys?.length!==4)throw Error('El servidor no confirmó la serie. Actualiza la ficha.')
     replaceRecord(result.record);state.dirty=false;editor.close();
+    if(!record&&new URLSearchParams(location.search).has('noir')){
+      setTimeout(()=>{if(state.token&&!editor.open){openEditor(result.record,false);$('open-noir').click()}},50)
+    }
+    if(payload.noir&&new URLSearchParams(location.search).has('noir'))history.replaceState(null,'',location.pathname)
     status('main-status',payload.noir?result.record.id+(result.record.active?' · 4 fotos publicadas.':' · 4 fotos guardadas en privado.'):(record?'Cambios guardados en ':'Botella registrada con folio ')+result.record.id+'.');
   } catch(e) { handleWriteError(e); }
   finally { state.busy=false;syncButtons(); }
@@ -671,7 +676,11 @@ $('login-form').onsubmit=async event=>{
     }
     if (wanted || term) {$('search').value=wanted || term;render();}
     const piece=wanted && state.records.find(r=>r.id===wanted);
-    if (piece) {openEditor(piece,false);form.elements.shelf.focus();}
+    if (piece) {openEditor(piece,false);if(new URLSearchParams(location.search).has('noir'))$('open-noir').click();else form.elements.shelf.focus();}
+    else if(new URLSearchParams(location.search).has('noir')){
+      status('main-status','Elige la ficha y pulsa Usar estudio. Si falta, usa + Registrar botella. Tus dos fotos estarán disponibles durante 30 minutos en este navegador.')
+      $('search').focus()
+    }
     else if(location.hash==='#sin-foto')$('campaign').scrollIntoView()
     else if (location.hash==='#memorias') $('memorias').scrollIntoView();
     else $('search').focus();
